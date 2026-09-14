@@ -1,0 +1,4 @@
+# Local agent/session artifacts (may contain credentials)
+.tmp/
+.opencode/
+thoughts/

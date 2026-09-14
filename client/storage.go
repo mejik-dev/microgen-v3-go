@@ -4,89 +4,76 @@ import (
 	"bytes"
 	"io"
 	"mime/multipart"
-	"os"
+	"net/http"
+	"time"
 )
 
+// StorageClient uploads files to the Microgen storage service. The bearer token
+// is read from the shared TokenStore on every request so token changes made by
+// the auth client are picked up automatically.
 type StorageClient struct {
-	url string
-
+	url        string
+	token      *TokenStore
 	httpClient *HTTPClient
-	auth       *AuthClient
 }
 
-func NewStorageClient(url string, auth *AuthClient) *StorageClient {
-	client := &StorageClient{
-		url:  url,
-		auth: auth,
+// NewStorageClient builds a StorageClient rooted at the storage base URL
+// (typically "{baseURL}/storage"). Uploads are sent to "{url}/upload".
+func NewStorageClient(url string, token *TokenStore, timeout time.Duration) *StorageClient {
+	return &StorageClient{
+		url:        url,
+		token:      token,
+		httpClient: NewHTTPClient(url, nil, timeout),
 	}
-
-	client.httpClient = NewHTTPClient(client.url, nil)
-
-	return client
 }
 
-func (s *StorageClient) getHeaders() map[string]string {
-	headers := map[string]string{}
-	authBearer := s.auth.Token()
-
-	if authBearer != "" {
-		headers["Authorization"] = "Bearer " + authBearer
-	}
-
-	return headers
+// Upload uploads raw file bytes under fileName.
+func (s *StorageClient) Upload(data []byte, fileName string) (*StorageResponse, *MicrogenError) {
+	return s.UploadReader(bytes.NewReader(data), fileName)
 }
 
-func (s *StorageClient) Upload(file io.Reader) (*StorageSingleResponse, *MicrogenError) {
-	r, ok := file.(*os.File)
-	if !ok {
-		return nil, internalError("file is not supported")
-	}
+// UploadReader streams the reader as a multipart/form-data "file" part and
+// decodes the returned file object.
+func (s *StorageClient) UploadReader(r io.Reader, fileName string) (*StorageResponse, *MicrogenError) {
+	var buf bytes.Buffer
+	w := multipart.NewWriter(&buf)
 
-	b := bytes.NewBuffer(nil)
-	w := multipart.NewWriter(b)
-
-	fw, err := w.CreateFormFile("file", r.Name())
+	fw, err := w.CreateFormFile("file", fileName)
 	if err != nil {
-		return nil, internalError(err.Error())
+		return nil, serializationError(err)
 	}
 
-	if _, err = io.Copy(fw, file); err != nil {
-		return nil, internalError(err.Error())
+	if _, err := io.Copy(fw, r); err != nil {
+		return nil, serializationError(err)
 	}
 
-	w.Close()
-
-	headers := s.getHeaders()
-	headers["Content-Type"] = w.FormDataContentType()
-
-	resp, err2 := s.httpClient.Post("/storage/upload", b, headers)
-	if err2 != nil {
-		return nil, err2
+	// Close writes the terminating boundary; it must happen before the body is
+	// sent or the server cannot parse the form.
+	if err := w.Close(); err != nil {
+		return nil, serializationError(err)
 	}
 
-	data := resp.Data.(map[string]interface{})
+	resp, mgErr := s.httpClient.DoRaw(
+		http.MethodPost,
+		"/upload",
+		&buf,
+		w.FormDataContentType(),
+		bearerHeader(s.token.Get()),
+	)
+	if mgErr != nil {
+		return nil, mgErr
+	}
 
-	return &StorageSingleResponse{
+	// The API returns the file object at the top level, not wrapped in an
+	// envelope, so decode the decoded JSON body directly into a Storage value.
+	var st Storage
+	if mgErr := decodeInto(resp.Data, &st); mgErr != nil {
+		return nil, mgErr
+	}
+
+	return &StorageResponse{
 		Status:     resp.StatusCode,
 		StatusText: resp.StatusText,
-		Data: Storage{
-			FileName: data["fileName"].(string),
-			MimeType: data["mimeType"].(string),
-			Size:     int64(data["size"].(float64)),
-			URL:      data["url"].(string),
-		},
+		Data:       st,
 	}, nil
-}
-
-type Storage struct {
-	FileName string `json:"fileName"`
-	MimeType string `json:"mimeType"`
-	Size     int64  `json:"size"`
-	URL      string `json:"url"`
-}
-
-type StorageSingleResponse struct {
-	Status     int     `json:"status"`
-	StatusText string  `json:"statusText"`
-	Data       Storage `json:"data"`
 }

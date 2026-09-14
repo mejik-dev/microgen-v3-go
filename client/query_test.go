@@ -1,88 +1,342 @@
 package client
 
 import (
-	"fmt"
+	"encoding/json"
+	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/mejik-dev/microgen-v3-go/options"
 )
 
-var queryClient = NewQueryClient("https://api.kontenbase.com/query/api/v1/"+apiKey+"/Movies", map[string]string{
-	"Authorization": "Bearer " + token,
-})
-
-func TestFind(t *testing.T) {
-	resp, err := queryClient.Find()
-
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	fmt.Println(resp)
-}
-
-func TestGetByID(t *testing.T) {
-	resp, err := queryClient.GetByID("626a08adf0abea5167c24437")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	fmt.Println(resp)
-}
-
-func TestCreate(t *testing.T) {
-	resp, err := queryClient.Create(map[string]interface{}{
-		"name":  "create from sdk",
-		"notes": "hehe",
+func TestFindBuildsQueryAndReadsPagination(t *testing.T) {
+	server, requests := newCaptureServer(t, 200, `[{"_id":"1"},{"_id":"2"}]`, map[string]string{
+		"x-pagination-limit": "10",
+		"x-pagination-skip":  "2",
 	})
 
+	q := NewQueryClient(server.URL, nil, 0)
+	resp, err := q.Find(options.Find().
+		SetLimit(10).
+		SetSkip(2).
+		SetSelect([]interface{}{"name", "notes"}).
+		SetWhere(options.WhereClause{"name": &options.FieldFilter{Ne: "Ega"}}))
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("Find returned error: %v", err)
 	}
 
-	fmt.Println(resp)
+	if len(resp.Data) != 2 {
+		t.Fatalf("expected 2 records, got %d", len(resp.Data))
+	}
+	if resp.Limit != 10 || resp.Skip != 2 {
+		t.Fatalf("expected limit=10 skip=2, got limit=%d skip=%d", resp.Limit, resp.Skip)
+	}
+
+	req := takeRequest(t, requests)
+	if req.method != http.MethodGet {
+		t.Errorf("expected GET, got %s", req.method)
+	}
+	if !strings.Contains(req.rawQuery, "name[%24ne]=Ega") {
+		t.Errorf("expected name[%%24ne]=Ega in query, got %q", req.rawQuery)
+	}
+	if !strings.Contains(req.rawQuery, "%24limit=10") {
+		t.Errorf("expected %%24limit=10 in query, got %q", req.rawQuery)
+	}
+	if !strings.Contains(req.rawQuery, "%24select[]=name") {
+		t.Errorf("expected %%24select[]=name in query, got %q", req.rawQuery)
+	}
 }
 
-func TestUpdate(t *testing.T) {
-	resp, err := queryClient.UpdateByID("6285bb745150307f850c7ef4", map[string]interface{}{
-		"name": "update from sdk",
+func TestGetByIDAppliesLookupAndSelect(t *testing.T) {
+	server, requests := newCaptureServer(t, 200, `{"_id":"abc"}`)
+
+	q := NewQueryClient(server.URL, nil, 0)
+	resp, err := q.GetByID("abc", options.GetByID().
+		SetLookup([]interface{}{"categories"}).
+		SetSelect([]interface{}{"name"}))
+	if err != nil {
+		t.Fatalf("GetByID returned error: %v", err)
+	}
+	if resp.Data["_id"] != "abc" {
+		t.Fatalf("unexpected data: %#v", resp.Data)
+	}
+
+	req := takeRequest(t, requests)
+	if req.path != "/abc" {
+		t.Errorf("expected path /abc, got %s", req.path)
+	}
+	if !strings.Contains(req.rawQuery, "%24lookup") {
+		t.Errorf("expected $lookup in query, got %q", req.rawQuery)
+	}
+	if !strings.Contains(req.rawQuery, "%24select") {
+		t.Errorf("expected $select in query, got %q", req.rawQuery)
+	}
+}
+
+func TestCreateSendsJSONBody(t *testing.T) {
+	server, requests := newCaptureServer(t, 200, `{"_id":"1","name":"Post"}`)
+
+	q := NewQueryClient(server.URL, nil, 0)
+	if _, err := q.Create(map[string]interface{}{"name": "Post"}); err != nil {
+		t.Fatalf("Create returned error: %v", err)
+	}
+
+	req := takeRequest(t, requests)
+	if req.method != http.MethodPost {
+		t.Errorf("expected POST, got %s", req.method)
+	}
+	if req.header.Get("Content-Type") != "application/json" {
+		t.Errorf("expected JSON content type, got %q", req.header.Get("Content-Type"))
+	}
+
+	var body map[string]interface{}
+	if err := json.Unmarshal(req.body, &body); err != nil {
+		t.Fatalf("invalid request body: %v", err)
+	}
+	if body["name"] != "Post" {
+		t.Errorf("unexpected body: %#v", body)
+	}
+}
+
+func TestUpdateByIDSupportsInc(t *testing.T) {
+	server, requests := newCaptureServer(t, 200, `{"_id":"1"}`)
+
+	q := NewQueryClient(server.URL, nil, 0)
+	body := options.Update().Set("name", "Updated").SetInc("views", 2)
+	if _, err := q.UpdateByID("1", body); err != nil {
+		t.Fatalf("UpdateByID returned error: %v", err)
+	}
+
+	req := takeRequest(t, requests)
+	if req.method != http.MethodPatch {
+		t.Errorf("expected PATCH, got %s", req.method)
+	}
+
+	var decoded map[string]interface{}
+	if err := json.Unmarshal(req.body, &decoded); err != nil {
+		t.Fatalf("invalid request body: %v", err)
+	}
+	if decoded["name"] != "Updated" {
+		t.Errorf("expected name=Updated, got %#v", decoded["name"])
+	}
+	inc, ok := decoded["$inc"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("expected $inc object, got %#v", decoded["$inc"])
+	}
+	if inc["views"] != float64(2) {
+		t.Errorf("expected $inc.views=2, got %#v", inc["views"])
+	}
+}
+
+func TestCreateManySendsBulkHeader(t *testing.T) {
+	server, requests := newCaptureServer(t, 200, `[{"_id":"1"}]`)
+
+	q := NewQueryClient(server.URL, nil, 0)
+	if _, err := q.CreateMany([]map[string]interface{}{{"name": "a"}}, options.BulkCount); err != nil {
+		t.Fatalf("CreateMany returned error: %v", err)
+	}
+
+	req := takeRequest(t, requests)
+	if got := req.header.Get("x-bulk-response-type"); got != "count" {
+		t.Errorf("expected x-bulk-response-type=count, got %q", got)
+	}
+}
+
+func TestUpdateManySendsBulkHeader(t *testing.T) {
+	server, requests := newCaptureServer(t, 200, `[{"_id":"1"}]`)
+
+	q := NewQueryClient(server.URL, nil, 0)
+	if _, err := q.UpdateMany(map[string]interface{}{"name": "a"}, options.BulkTotal); err != nil {
+		t.Fatalf("UpdateMany returned error: %v", err)
+	}
+
+	req := takeRequest(t, requests)
+	if got := req.header.Get("x-bulk-response-type"); got != "total" {
+		t.Errorf("expected x-bulk-response-type=total, got %q", got)
+	}
+}
+
+func TestCreateManyWithoutBulkOmitsHeader(t *testing.T) {
+	server, requests := newCaptureServer(t, 200, `[{"_id":"1"}]`)
+
+	q := NewQueryClient(server.URL, nil, 0)
+	if _, err := q.CreateMany([]map[string]interface{}{{"name": "a"}}, options.BulkNone); err != nil {
+		t.Fatalf("CreateMany returned error: %v", err)
+	}
+
+	req := takeRequest(t, requests)
+	if _, present := req.header["X-Bulk-Response-Type"]; present {
+		t.Errorf("did not expect a bulk header, got %q", req.header.Get("x-bulk-response-type"))
+	}
+}
+
+func TestDeleteManySendsRecordIDs(t *testing.T) {
+	server, requests := newCaptureServer(t, 200, `[{"_id":"1"}]`)
+
+	q := NewQueryClient(server.URL, nil, 0)
+	if _, err := q.DeleteMany([]string{"a", "b", "c"}, options.BulkCount); err != nil {
+		t.Fatalf("DeleteMany returned error: %v", err)
+	}
+
+	req := takeRequest(t, requests)
+	if req.method != http.MethodDelete {
+		t.Errorf("expected DELETE, got %s", req.method)
+	}
+	if !strings.Contains(req.rawQuery, "recordIds=a,b,c") {
+		t.Errorf("expected recordIds=a,b,c, got %q", req.rawQuery)
+	}
+	if got := req.header.Get("x-bulk-response-type"); got != "count" {
+		t.Errorf("expected x-bulk-response-type=count, got %q", got)
+	}
+}
+
+func TestWithTxnAppendsSessionAndTransaction(t *testing.T) {
+	server, requests := newCaptureServer(t, 200, `{"_id":"1"}`)
+
+	q := NewQueryClient(server.URL, nil, 0).WithTxn("sess-1", "7")
+	if _, err := q.GetByID("1"); err != nil {
+		t.Fatalf("GetByID returned error: %v", err)
+	}
+
+	req := takeRequest(t, requests)
+	if !strings.Contains(req.rawQuery, "$sid=sess-1") {
+		t.Errorf("expected $sid=sess-1, got %q", req.rawQuery)
+	}
+	if !strings.Contains(req.rawQuery, "$txn=7") {
+		t.Errorf("expected $txn=7, got %q", req.rawQuery)
+	}
+}
+
+func TestWithTxnDoesNotMutateOriginal(t *testing.T) {
+	server, requests := newCaptureServer(t, 200, `{"_id":"1"}`)
+
+	q := NewQueryClient(server.URL, nil, 0)
+	q.WithTxn("sess-1", "7")
+	if _, err := q.GetByID("1"); err != nil {
+		t.Fatalf("GetByID returned error: %v", err)
+	}
+
+	req := takeRequest(t, requests)
+	if strings.Contains(req.rawQuery, "$sid") {
+		t.Errorf("original client should not carry txn params, got %q", req.rawQuery)
+	}
+}
+
+func TestCountDecodesCount(t *testing.T) {
+	server, requests := newCaptureServer(t, 200, `{"count":42}`)
+
+	q := NewQueryClient(server.URL, nil, 0)
+	resp, err := q.Count(options.Count().SetWhere(options.WhereClause{"active": true}))
+	if err != nil {
+		t.Fatalf("Count returned error: %v", err)
+	}
+	if resp.Count != 42 {
+		t.Fatalf("expected count 42, got %d", resp.Count)
+	}
+
+	req := takeRequest(t, requests)
+	if req.path != "/count" {
+		t.Errorf("expected path /count, got %s", req.path)
+	}
+	if !strings.Contains(req.rawQuery, "active=true") {
+		t.Errorf("expected active=true, got %q", req.rawQuery)
+	}
+}
+
+func TestLinkAndUnlinkUseExtensionMethods(t *testing.T) {
+	server, requests := newCaptureServer(t, 200, `{"_id":"1"}`)
+
+	q := NewQueryClient(server.URL, nil, 0)
+	if _, err := q.Link("1", map[string]interface{}{"categories": "c1"}); err != nil {
+		t.Fatalf("Link returned error: %v", err)
+	}
+	link := takeRequest(t, requests)
+	if link.method != "LINK" {
+		t.Errorf("expected LINK, got %s", link.method)
+	}
+
+	if _, err := q.Unlink("1", map[string]interface{}{"categories": "c1"}); err != nil {
+		t.Fatalf("Unlink returned error: %v", err)
+	}
+	unlink := takeRequest(t, requests)
+	if unlink.method != "UNLINK" {
+		t.Errorf("expected UNLINK, got %s", unlink.method)
+	}
+}
+
+func TestNewQueryClientBuildsFieldSubClient(t *testing.T) {
+	q := NewQueryClient("https://example.com/api/v1/key/posts", nil, 0)
+	if q.Field == nil {
+		t.Fatal("expected Field sub-client")
+	}
+	if q.Field.url != "https://example.com/api/v1/key/tables/posts/fields" {
+		t.Errorf("unexpected field URL: %s", q.Field.url)
+	}
+}
+
+func TestNewQueryClientCopiesHeaders(t *testing.T) {
+	headers := map[string]string{"Authorization": "Bearer original"}
+	q := NewQueryClient("https://example.com", headers, 0)
+
+	headers["Authorization"] = "Bearer mutated"
+
+	if q.headers["Authorization"] != "Bearer original" {
+		t.Errorf("client headers must be a copy, got %q", q.headers["Authorization"])
+	}
+}
+
+func TestCreateManyDecodesCountResponse(t *testing.T) {
+	server, _ := newCaptureServer(t, 201, `{"count":2}`, map[string]string{
+		"x-bulk-response-type": "count",
 	})
 
+	q := NewQueryClient(server.URL, nil, 0)
+	resp, err := q.CreateMany([]map[string]interface{}{{"name": "a"}, {"name": "b"}}, options.BulkCount)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("CreateMany returned error: %v", err)
 	}
-
-	fmt.Println(resp)
+	if resp.Count != 2 {
+		t.Fatalf("expected count 2, got %d", resp.Count)
+	}
+	if len(resp.Data) != 0 {
+		t.Fatalf("expected no records for a count response, got %d", len(resp.Data))
+	}
 }
 
-func TestDelete(t *testing.T) {
-	resp, err := queryClient.DeleteByID("6285bb745150307f850c7ef4")
+func TestDeleteManyDecodesCountResponse(t *testing.T) {
+	server, _ := newCaptureServer(t, 200, `{"count":3}`)
 
+	q := NewQueryClient(server.URL, nil, 0)
+	resp, err := q.DeleteMany([]string{"a", "b", "c"}, options.BulkTotal)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("DeleteMany returned error: %v", err)
 	}
-
-	fmt.Println(resp)
+	if resp.Count != 3 {
+		t.Fatalf("expected count 3, got %d", resp.Count)
+	}
 }
 
-func TestCount(t *testing.T) {
-	resp, err := queryClient.Count()
+func TestUpdateManyDecodesArrayResponse(t *testing.T) {
+	server, _ := newCaptureServer(t, 200, `[{"_id":"1"},{"_id":"2"}]`)
 
+	q := NewQueryClient(server.URL, nil, 0)
+	resp, err := q.UpdateMany([]map[string]interface{}{{"_id": "1"}, {"_id": "2"}}, options.BulkNone)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("UpdateMany returned error: %v", err)
 	}
-
-	fmt.Println(resp)
+	if len(resp.Data) != 2 {
+		t.Fatalf("expected 2 records, got %d", len(resp.Data))
+	}
+	if resp.Count != 2 {
+		t.Fatalf("expected count 2 for an array response, got %d", resp.Count)
+	}
 }
 
-func TestBuildQuery(t *testing.T) {
-	opts := options.Find().SetLimit(10).SetSelect([]interface{}{"name", "notes"}).SetSkip(2).SetWhere(map[string]interface{}{
-		"name": "hehe",
-		"number": map[string]interface{}{
-			"$gte": 10,
-		},
-	})
+func TestBulkRejectsUnexpectedShape(t *testing.T) {
+	server, _ := newCaptureServer(t, 200, `{"message":"unexpected"}`)
 
-	client := NewQueryClient("", nil)
-	fmt.Println(client.filter(opts))
+	q := NewQueryClient(server.URL, nil, 0)
+	if _, err := q.CreateMany([]map[string]interface{}{{"name": "a"}}, options.BulkCount); err == nil {
+		t.Fatal("expected a serialization error for an object without a count field")
+	}
 }
