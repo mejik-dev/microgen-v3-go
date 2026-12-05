@@ -88,3 +88,34 @@ func TestNewFieldClientCopiesHeaders(t *testing.T) {
 		t.Errorf("field client headers must be a copy, got %q", field.headers["Authorization"])
 	}
 }
+
+func TestFieldGetByIDEscapesID(t *testing.T) {
+	server, requests := newCaptureServer(t, 200, `{"id":"a/b"}`)
+
+	field := NewFieldClient(server.URL, nil, 0)
+	if _, err := field.GetByID("a/b"); err != nil {
+		t.Fatalf("GetByID returned error: %v", err)
+	}
+
+	req := takeRequest(t, requests)
+	if req.rawPath != "/a%2Fb" {
+		t.Errorf("expected escaped path /a%%2Fb, got %q", req.rawPath)
+	}
+}
+
+func TestFieldClientResolvesTokenPerRequest(t *testing.T) {
+	server, requests := newCaptureServer(t, 200, `[{"id":"f1"}]`)
+
+	store := NewTokenStore()
+	field := NewFieldClientWithToken(server.URL, nil, store, 0)
+	store.Set("tok123")
+
+	if _, err := field.Find(); err != nil {
+		t.Fatalf("Find returned error: %v", err)
+	}
+
+	req := takeRequest(t, requests)
+	if got := req.header.Get("Authorization"); got != "Bearer tok123" {
+		t.Errorf("expected the stored token to be sent, got %q", got)
+	}
+}

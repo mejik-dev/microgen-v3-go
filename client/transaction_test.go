@@ -162,3 +162,36 @@ func TestTransactionRequiresToken(t *testing.T) {
 		t.Errorf("expected KindInvalidArgument, got %v", err)
 	}
 }
+
+func TestTransactionRejectsNilSession(t *testing.T) {
+	store := NewTokenStore()
+	store.Set("tok123")
+	txn := NewTransactionClient("https://example.com", store, 0)
+
+	if err := txn.CloseSession(nil); !errors.Is(err, &MicrogenError{Kind: KindInvalidArgument}) {
+		t.Errorf("CloseSession(nil) = %v, want KindInvalidArgument", err)
+	}
+	if _, err := txn.CreateTransaction(nil); !errors.Is(err, &MicrogenError{Kind: KindInvalidArgument}) {
+		t.Errorf("CreateTransaction(nil) = %v, want KindInvalidArgument", err)
+	}
+	if _, err := txn.GetTransactionStatus(nil); !errors.Is(err, &MicrogenError{Kind: KindInvalidArgument}) {
+		t.Errorf("GetTransactionStatus(nil) = %v, want KindInvalidArgument", err)
+	}
+}
+
+func TestTransactionRejectsNilTransaction(t *testing.T) {
+	store := NewTokenStore()
+	store.Set("tok123")
+	txn := NewTransactionClient("https://example.com", store, 0)
+	session := &Session{ID: "sess-1"}
+
+	if err := txn.Commit(session, nil); !errors.Is(err, &MicrogenError{Kind: KindInvalidArgument}) {
+		t.Errorf("Commit(session, nil) = %v, want KindInvalidArgument", err)
+	}
+	if err := txn.Abort(session, nil); !errors.Is(err, &MicrogenError{Kind: KindInvalidArgument}) {
+		t.Errorf("Abort(session, nil) = %v, want KindInvalidArgument", err)
+	}
+	if err := txn.Commit(nil, &Transaction{ID: "7"}); !errors.Is(err, &MicrogenError{Kind: KindInvalidArgument}) {
+		t.Errorf("Commit(nil, txn) = %v, want KindInvalidArgument", err)
+	}
+}

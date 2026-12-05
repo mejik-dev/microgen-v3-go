@@ -1,0 +1,5 @@
+# Ignored modernization suggestions
+# Format: <date> <category> <description>
+
+2026-12-05 strings-builder AuthClient.User keeps plain "+" concatenation. The options loop appends at most one query string, so strings.Builder only adds a buffer allocation (measured 30ns/2 allocs vs 23ns/1 alloc with "+").
+2026-12-05 strings-builder QueryClient.pathWithQuery and RealtimeClient.queryChannel keep plain "+" concatenation. Each performs a single constant-count append; strings.Builder is only a win when appending repeatedly in a loop.

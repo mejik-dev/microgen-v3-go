@@ -21,6 +21,22 @@ func decodeInto(data any, out any) *MicrogenError {
 	return nil
 }
 
+// decodeResponseBody decodes the raw response body into out. Unlike decodeInto
+// it skips the intermediate any value, so numbers keep their full precision and
+// no extra marshal round-trip is needed. A response without decoded data (empty
+// body or non-JSON content type) leaves out untouched.
+func decodeResponseBody(resp *HTTPResponse, out any) *MicrogenError {
+	if resp == nil || resp.Data == nil {
+		return nil
+	}
+
+	if err := json.Unmarshal(resp.Body, out); err != nil {
+		return serializationError(err)
+	}
+
+	return nil
+}
+
 // asMap coerces a decoded response body into a JSON object. A nil body yields a
 // nil map and no error.
 func asMap(data any) (map[string]any, *MicrogenError) {

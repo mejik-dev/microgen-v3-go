@@ -75,3 +75,43 @@ func TestStorageUploadReader(t *testing.T) {
 		t.Error("expected streamed content in multipart body")
 	}
 }
+
+func TestStorageToleratesNilTokenStore(t *testing.T) {
+	server, requests := newCaptureServer(t, 200, `{"_id":"f1"}`)
+
+	storage := NewStorageClient(server.URL, nil, 0)
+	if _, err := storage.Upload([]byte("data"), "a.txt"); err != nil {
+		t.Fatalf("Upload with a nil token store returned error: %v", err)
+	}
+
+	req := takeRequest(t, requests)
+	if got := req.header.Get("Authorization"); got != "" {
+		t.Errorf("expected no Authorization without a token, got %q", got)
+	}
+}
+
+func TestStorageRejectsNilReader(t *testing.T) {
+	storage := NewStorageClient("https://example.com", NewTokenStore(), 0)
+
+	_, err := storage.UploadReader(nil, "a.txt")
+	if err == nil {
+		t.Fatal("expected an error for a nil reader")
+	}
+	if err.Kind != KindInvalidArgument {
+		t.Errorf("expected KindInvalidArgument, got %d", err.Kind)
+	}
+}
+
+func TestStoragePreservesLargeSize(t *testing.T) {
+	server, _ := newCaptureServer(t, 200, `{"_id":"f1","size":9007199254740993}`)
+
+	storage := NewStorageClient(server.URL, NewTokenStore(), 0)
+	resp, err := storage.Upload([]byte("data"), "a.txt")
+	if err != nil {
+		t.Fatalf("Upload returned error: %v", err)
+	}
+
+	if resp.Data.Size != 9007199254740993 {
+		t.Errorf("expected the exact size to survive decoding, got %d", resp.Data.Size)
+	}
+}

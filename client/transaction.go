@@ -1,6 +1,7 @@
 package client
 
 import (
+	"context"
 	"strconv"
 	"strings"
 	"time"
@@ -24,7 +25,6 @@ type Transaction struct {
 // TokenStore on each request so tokens set by the auth client are picked up
 // automatically.
 type TransactionClient struct {
-	baseURL    string
 	token      *TokenStore
 	httpClient *HTTPClient
 }
@@ -33,10 +33,17 @@ type TransactionClient struct {
 // base URL including the API key path segment).
 func NewTransactionClient(baseURL string, token *TokenStore, timeout time.Duration) *TransactionClient {
 	return &TransactionClient{
-		baseURL:    baseURL,
 		token:      token,
 		httpClient: NewHTTPClient(baseURL, nil, timeout),
 	}
+}
+
+// WithContext returns a copy of the client that sends every request with ctx.
+// The receiver is left untouched; use the returned value.
+func (t *TransactionClient) WithContext(ctx context.Context) *TransactionClient {
+	cloned := *t
+	cloned.httpClient = t.httpClient.WithContext(ctx)
+	return &cloned
 }
 
 // txnRecord is the wire shape shared by the create and status endpoints. The
@@ -122,6 +129,10 @@ func (t *TransactionClient) CreateSession() (*Session, *MicrogenError) {
 
 // CloseSession destroys a session on the server.
 func (t *TransactionClient) CloseSession(session *Session) *MicrogenError {
+	if session == nil {
+		return invalidArgument("session is required")
+	}
+
 	headers, mgErr := t.authHeaders()
 	if mgErr != nil {
 		return mgErr
@@ -136,6 +147,10 @@ func (t *TransactionClient) CloseSession(session *Session) *MicrogenError {
 
 // CreateTransaction creates a transaction inside session.
 func (t *TransactionClient) CreateTransaction(session *Session) (*Transaction, *MicrogenError) {
+	if session == nil {
+		return nil, invalidArgument("session is required")
+	}
+
 	headers, mgErr := t.authHeaders()
 	if mgErr != nil {
 		return nil, mgErr
@@ -147,7 +162,7 @@ func (t *TransactionClient) CreateTransaction(session *Session) (*Transaction, *
 	}
 
 	var record txnRecord
-	if mgErr := decodeInto(resp.Data, &record); mgErr != nil {
+	if mgErr := decodeResponseBody(resp, &record); mgErr != nil {
 		return nil, mgErr
 	}
 
@@ -157,6 +172,10 @@ func (t *TransactionClient) CreateTransaction(session *Session) (*Transaction, *
 // GetTransactionStatus returns the current transaction for session, or
 // (nil, nil) when the session has no active transaction.
 func (t *TransactionClient) GetTransactionStatus(session *Session) (*Transaction, *MicrogenError) {
+	if session == nil {
+		return nil, invalidArgument("session is required")
+	}
+
 	headers, mgErr := t.authHeaders()
 	if mgErr != nil {
 		return nil, mgErr
@@ -187,6 +206,13 @@ func (t *TransactionClient) GetTransactionStatus(session *Session) (*Transaction
 
 // Commit makes the transaction's changes permanent.
 func (t *TransactionClient) Commit(session *Session, txn *Transaction) *MicrogenError {
+	if session == nil {
+		return invalidArgument("session is required")
+	}
+	if txn == nil {
+		return invalidArgument("transaction is required")
+	}
+
 	headers, mgErr := t.authHeaders()
 	if mgErr != nil {
 		return mgErr
@@ -201,6 +227,13 @@ func (t *TransactionClient) Commit(session *Session, txn *Transaction) *Microgen
 
 // Abort rolls back the transaction, discarding its changes.
 func (t *TransactionClient) Abort(session *Session, txn *Transaction) *MicrogenError {
+	if session == nil {
+		return invalidArgument("session is required")
+	}
+	if txn == nil {
+		return invalidArgument("transaction is required")
+	}
+
 	headers, mgErr := t.authHeaders()
 	if mgErr != nil {
 		return mgErr

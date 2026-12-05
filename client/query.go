@@ -1,6 +1,8 @@
 package client
 
 import (
+	"context"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +19,7 @@ import (
 type QueryClient struct {
 	url        string
 	headers    map[string]string
+	token      *TokenStore
 	httpClient *HTTPClient
 
 	// Field is the schema sub-client rooted at
@@ -29,32 +32,51 @@ type QueryClient struct {
 
 // NewQueryClient builds a QueryClient for the table URL (typically
 // "{apiBase}/{tableName}"). The supplied headers are copied and never mutated.
-// The Field sub-client is derived from the table URL.
+// The Field sub-client is derived from the table URL. The Authorization header
+// is taken from headers and is not refreshed from a token store.
 func NewQueryClient(url string, headers map[string]string, timeout time.Duration) *QueryClient {
-	copied := make(map[string]string, len(headers))
-	for k, v := range headers {
-		copied[k] = v
+	return NewQueryClientWithToken(url, headers, nil, timeout)
+}
+
+// NewQueryClientWithToken builds a QueryClient that resolves the Authorization
+// header from token on every request, so a client created before login
+// authenticates as soon as a token is stored. token takes precedence over any
+// Authorization entry in headers. The supplied headers are copied.
+func NewQueryClientWithToken(url string, headers map[string]string, token *TokenStore, timeout time.Duration) *QueryClient {
+	copied := copyHeaders(headers)
+	if token != nil {
+		// The token store is the single source of truth for Authorization on
+		// token-aware clients, so a stale header entry cannot leak through.
+		copied = withoutAuthorization(copied)
 	}
 
 	return &QueryClient{
 		url:        url,
 		headers:    copied,
+		token:      token,
 		httpClient: NewHTTPClient(url, copied, timeout),
-		Field:      NewFieldClient(fieldsURL(url), copied, timeout),
+		Field:      NewFieldClientWithToken(fieldsURL(url), copied, token, timeout),
 	}
+}
+
+// WithContext returns a copy of the client that sends every request with ctx.
+// The receiver is left untouched; use the returned value.
+func (q *QueryClient) WithContext(ctx context.Context) *QueryClient {
+	cloned := *q
+	cloned.httpClient = q.httpClient.WithContext(ctx)
+	if q.Field != nil {
+		cloned.Field = q.Field.WithContext(ctx)
+	}
+	return &cloned
 }
 
 // WithTxn returns a copy of the client that appends `?$sid=…&$txn=…` to every
 // request. The original client is left untouched.
 func (q *QueryClient) WithTxn(sessionID, txnID string) *QueryClient {
-	copied := make(map[string]string, len(q.headers))
-	for k, v := range q.headers {
-		copied[k] = v
-	}
-
 	return &QueryClient{
 		url:        q.url,
-		headers:    copied,
+		headers:    copyHeaders(q.headers),
+		token:      q.token,
 		httpClient: q.httpClient,
 		Field:      q.Field,
 		sessionID:  sessionID,
@@ -87,7 +109,9 @@ func (q *QueryClient) withTxn(path string) string {
 		separator = "&"
 	}
 
-	return path + separator + "$sid=" + q.sessionID + "&$txn=" + q.txnID
+	return path + separator +
+		"$sid=" + url.QueryEscape(q.sessionID) +
+		"&$txn=" + url.QueryEscape(q.txnID)
 }
 
 // pathWithQuery joins a base path with a pre-built query string and applies the
@@ -104,13 +128,16 @@ func (q *QueryClient) pathWithQuery(base, query string) string {
 	return q.withTxn(base)
 }
 
+// requestHeaders resolves the stored token into the Authorization header. The
+// base headers are copied so the caller's map is never mutated.
+func (q *QueryClient) requestHeaders() map[string]string {
+	return resolveHeaders(q.headers, q.token)
+}
+
 // bulkHeaders copies the client headers and adds the bulk response header when
 // a behavior is requested.
 func (q *QueryClient) bulkHeaders(bulk options.BulkBehavior) map[string]string {
-	headers := make(map[string]string, len(q.headers)+1)
-	for k, v := range q.headers {
-		headers[k] = v
-	}
+	headers := q.requestHeaders()
 
 	if value := bulk.HeaderValue(); value != "" {
 		headers["x-bulk-response-type"] = value
@@ -234,7 +261,7 @@ func (q *QueryClient) Find(opts ...*options.FindOptions) (*BulkResponse, *Microg
 		return nil, mgErr
 	}
 
-	resp, mgErr := q.httpClient.Get(q.pathWithQuery("", query), q.headers)
+	resp, mgErr := q.httpClient.Get(q.pathWithQuery("", query), q.requestHeaders())
 	if mgErr != nil {
 		return nil, mgErr
 	}
@@ -263,7 +290,7 @@ func (q *QueryClient) GetByID(id string, opts ...*options.GetByIDOptions) (*Sing
 		return nil, mgErr
 	}
 
-	resp, mgErr := q.httpClient.Get(q.pathWithQuery("/"+id, query), q.headers)
+	resp, mgErr := q.httpClient.Get(q.pathWithQuery("/"+url.PathEscape(id), query), q.requestHeaders())
 	if mgErr != nil {
 		return nil, mgErr
 	}
@@ -282,7 +309,7 @@ func (q *QueryClient) GetByID(id string, opts ...*options.GetByIDOptions) (*Sing
 
 // Create inserts a single record.
 func (q *QueryClient) Create(body map[string]any) (*SingleResponse, *MicrogenError) {
-	resp, mgErr := q.httpClient.Post(q.withTxn(""), body, q.headers)
+	resp, mgErr := q.httpClient.Post(q.withTxn(""), body, q.requestHeaders())
 	if mgErr != nil {
 		return nil, mgErr
 	}
@@ -321,10 +348,10 @@ func (q *QueryClient) CreateMany(body any, bulk options.BulkBehavior) (*BulkResp
 	}, nil
 }
 
-// UpdateByID patches a single record. body may be a map[string]interface{} or
-// an *options.UpdateBody (supporting $inc).
+// UpdateByID patches a single record. body may be a map[string]any or an
+// *options.UpdateBody (supporting $inc).
 func (q *QueryClient) UpdateByID(id string, body any) (*SingleResponse, *MicrogenError) {
-	resp, mgErr := q.httpClient.Patch(q.withTxn("/"+id), body, q.headers)
+	resp, mgErr := q.httpClient.Patch(q.withTxn("/"+url.PathEscape(id)), body, q.requestHeaders())
 	if mgErr != nil {
 		return nil, mgErr
 	}
@@ -341,8 +368,8 @@ func (q *QueryClient) UpdateByID(id string, body any) (*SingleResponse, *Microge
 	}, nil
 }
 
-// UpdateMany patches several records. body may be a map[string]interface{} or
-// an *options.UpdateBody (supporting $inc); the API also accepts a slice of
+// UpdateMany patches several records. body may be a map[string]any or an
+// *options.UpdateBody (supporting $inc); the API also accepts a slice of
 // records each carrying its own "_id". The bulk parameter controls the response
 // shape.
 func (q *QueryClient) UpdateMany(body any, bulk options.BulkBehavior) (*BulkResponse, *MicrogenError) {
@@ -366,7 +393,7 @@ func (q *QueryClient) UpdateMany(body any, bulk options.BulkBehavior) (*BulkResp
 
 // DeleteByID removes a single record.
 func (q *QueryClient) DeleteByID(id string) (*SingleResponse, *MicrogenError) {
-	resp, mgErr := q.httpClient.Delete(q.withTxn("/"+id), q.headers)
+	resp, mgErr := q.httpClient.Delete(q.withTxn("/"+url.PathEscape(id)), q.requestHeaders())
 	if mgErr != nil {
 		return nil, mgErr
 	}
@@ -386,7 +413,12 @@ func (q *QueryClient) DeleteByID(id string) (*SingleResponse, *MicrogenError) {
 // DeleteMany removes several records identified by ?recordIds=a,b,c. The bulk
 // parameter controls the response shape.
 func (q *QueryClient) DeleteMany(ids []string, bulk options.BulkBehavior) (*BulkResponse, *MicrogenError) {
-	path := q.withTxn("?recordIds=" + strings.Join(ids, ","))
+	escaped := make([]string, 0, len(ids))
+	for _, id := range ids {
+		escaped = append(escaped, url.QueryEscape(id))
+	}
+
+	path := q.withTxn("?recordIds=" + strings.Join(escaped, ","))
 
 	resp, mgErr := q.httpClient.Delete(path, q.bulkHeaders(bulk))
 	if mgErr != nil {
@@ -408,7 +440,7 @@ func (q *QueryClient) DeleteMany(ids []string, bulk options.BulkBehavior) (*Bulk
 
 // Link attaches related records to a record using the LINK method.
 func (q *QueryClient) Link(id string, body map[string]any) (*SingleResponse, *MicrogenError) {
-	resp, mgErr := q.httpClient.Send("LINK", q.withTxn("/"+id), body, q.headers)
+	resp, mgErr := q.httpClient.Send("LINK", q.withTxn("/"+url.PathEscape(id)), body, q.requestHeaders())
 	if mgErr != nil {
 		return nil, mgErr
 	}
@@ -427,7 +459,7 @@ func (q *QueryClient) Link(id string, body map[string]any) (*SingleResponse, *Mi
 
 // Unlink detaches related records from a record using the UNLINK method.
 func (q *QueryClient) Unlink(id string, body map[string]any) (*SingleResponse, *MicrogenError) {
-	resp, mgErr := q.httpClient.Send("UNLINK", q.withTxn("/"+id), body, q.headers)
+	resp, mgErr := q.httpClient.Send("UNLINK", q.withTxn("/"+url.PathEscape(id)), body, q.requestHeaders())
 	if mgErr != nil {
 		return nil, mgErr
 	}
@@ -451,7 +483,7 @@ func (q *QueryClient) Count(opts ...*options.CountOptions) (*CountResponse, *Mic
 		return nil, mgErr
 	}
 
-	resp, mgErr := q.httpClient.Get(q.pathWithQuery("/count", query), q.headers)
+	resp, mgErr := q.httpClient.Get(q.pathWithQuery("/count", query), q.requestHeaders())
 	if mgErr != nil {
 		return nil, mgErr
 	}
@@ -459,7 +491,7 @@ func (q *QueryClient) Count(opts ...*options.CountOptions) (*CountResponse, *Mic
 	var payload struct {
 		Count int64 `json:"count"`
 	}
-	if mgErr := decodeInto(resp.Data, &payload); mgErr != nil {
+	if mgErr := decodeResponseBody(resp, &payload); mgErr != nil {
 		return nil, mgErr
 	}
 

@@ -61,8 +61,10 @@ func main() {
 | `StreamURL` | `string`        | `{wsScheme}://database-stream.{host}`               |
 | `Timeout`   | `time.Duration` | `30s`                                               |
 
-`Auth`, `Storage` and `Transactions` share a single token store, so logging in through
-`mg.Auth` authenticates every other client.
+`Auth`, `Storage`, `Transactions` and every `Service` query client share a single token
+store, so logging in through `mg.Auth` authenticates all of them. Query clients resolve
+the token per request, so a service obtained before login is authenticated once a token
+is stored, and stops sending it after logout.
 
 ```go
 mg, err := microgen.NewClient(microgen.ClientOptions{
@@ -80,7 +82,7 @@ Successful logins automatically store the bearer token for later requests.
 ### Register
 
 ```go
-resp, err := mg.Auth.Register(map[string]interface{}{
+resp, err := mg.Auth.Register(map[string]any{
 	"email":     "user@mail.com",
 	"password":  "password",
 	"firstName": "Ega",
@@ -90,7 +92,7 @@ resp, err := mg.Auth.Register(map[string]interface{}{
 ### Login
 
 ```go
-resp, err := mg.Auth.Login(map[string]interface{}{
+resp, err := mg.Auth.Login(map[string]any{
 	"email":    "user@mail.com",
 	"password": "password",
 })
@@ -99,9 +101,9 @@ resp, err := mg.Auth.Login(map[string]interface{}{
 ### Social logins
 
 ```go
-resp, err := mg.Auth.LoginWithGoogle(map[string]interface{}{"idToken": "..."})
-resp, err := mg.Auth.LoginWithFacebook(map[string]interface{}{"accessToken": "..."})
-resp, err := mg.Auth.LoginWithRegolQR(map[string]interface{}{"deviceId": "..."}) // returns *client.RegolResponse
+resp, err := mg.Auth.LoginWithGoogle(map[string]any{"idToken": "..."})
+resp, err := mg.Auth.LoginWithFacebook(map[string]any{"accessToken": "..."})
+resp, err := mg.Auth.LoginWithRegolQR(map[string]any{"deviceId": "..."}) // returns *client.RegolResponse
 ```
 
 ### Get user info
@@ -114,14 +116,14 @@ user, err := mg.Auth.User(options.User().SetLookup("*"))
 ### Update user info
 
 ```go
-user, err := mg.Auth.Update(map[string]interface{}{"firstName": "Ega"})
+user, err := mg.Auth.Update(map[string]any{"firstName": "Ega"})
 ```
 
 ### Verify token / change password
 
 ```go
 resp, err := mg.Auth.VerifyToken()
-resp, err := mg.Auth.ChangePassword(map[string]interface{}{
+resp, err := mg.Auth.ChangePassword(map[string]any{
 	"oldPassword": "old",
 	"newPassword": "new",
 })
@@ -147,7 +149,7 @@ Obtain a service client with `mg.Service("posts")`.
 ### Create a record
 
 ```go
-resp, err := mg.Service("posts").Create(map[string]interface{}{
+resp, err := mg.Service("posts").Create(map[string]any{
 	"name":  "Post 1",
 	"notes": "Hello Microgen",
 })
@@ -158,7 +160,7 @@ resp, err := mg.Service("posts").Create(map[string]interface{}{
 ```go
 resp, err := mg.Service("posts").GetByID("605a251d7b8678bf6811k3b1")
 resp, err := mg.Service("posts").GetByID("605a251d7b8678bf6811k3b1",
-	options.GetByID().SetLookup("*").SetSelect([]interface{}{"name", "notes"}),
+	options.GetByID().SetLookup("*").SetSelect([]any{"name", "notes"}),
 )
 ```
 
@@ -173,7 +175,7 @@ resp, err := mg.Service("posts").Find(
 	options.Find().
 		SetLimit(10).
 		SetSkip(0).
-		SetSelect([]interface{}{"name", "notes"}).
+		SetSelect([]any{"name", "notes"}).
 		SetLookup("*"),
 )
 ```
@@ -185,7 +187,7 @@ resp, err := mg.Service("posts").Find(
 	options.Find().SetWhere(options.WhereClause{
 		"name": "Ega",
 		"status": &options.FieldFilter{
-			In: []interface{}{"todo", "done"},
+			In: []any{"todo", "done"},
 		},
 		"views": &options.FieldFilter{
 			Gte: 10,
@@ -203,7 +205,7 @@ resp, err := mg.Service("posts").Find(
 ```go
 // Plain fields
 resp, err := mg.Service("posts").UpdateByID("605a251d7b8678bf6811k3b1",
-	map[string]interface{}{"notes": "Hello world"},
+	map[string]any{"notes": "Hello world"},
 )
 
 // Fields plus atomic increments
@@ -223,11 +225,11 @@ resp, err := mg.Service("posts").DeleteByID("605a251d7b8678bf6811k3b1")
 ### Link / unlink records
 
 ```go
-resp, err := mg.Service("posts").Link("605a251d7b8678bf6811k3b1", map[string]interface{}{
+resp, err := mg.Service("posts").Link("605a251d7b8678bf6811k3b1", map[string]any{
 	"categories": "61d26e8e2adb12b85c33029c",
 })
 
-resp, err := mg.Service("posts").Unlink("605a251d7b8678bf6811k3b1", map[string]interface{}{
+resp, err := mg.Service("posts").Unlink("605a251d7b8678bf6811k3b1", map[string]any{
 	"categories": "61d26e8e2adb12b85c33029c",
 })
 ```
@@ -246,13 +248,13 @@ Bulk methods accept an `options.BulkBehavior` that sets the
 their `_id` alongside the fields to change.
 
 ```go
-created, err := mg.Service("posts").CreateMany([]map[string]interface{}{
+created, err := mg.Service("posts").CreateMany([]map[string]any{
 	{"name": "Post 1"},
 	{"name": "Post 2"},
 }, options.BulkNone)
 fmt.Println(len(created.Data), "records created")
 
-updated, err := mg.Service("posts").UpdateMany([]map[string]interface{}{
+updated, err := mg.Service("posts").UpdateMany([]map[string]any{
 	{"_id": "605a251d7b8678bf6811k3b1", "status": "archived"},
 	{"_id": "605a251d7b8678bf6811k3b2", "status": "archived"},
 }, options.BulkCount)
@@ -289,7 +291,7 @@ created, err := mg.Service("posts").Field.Create(client.CreateFieldBody{
 	Config: client.FieldOptions{
 		Type:        "text",
 		IsRequired:  &required,
-		TypeOptions: map[string]interface{}{},
+		TypeOptions: map[string]any{},
 	},
 })
 ```
@@ -313,7 +315,7 @@ if err != nil {
 
 posts := mg.Service("posts").WithTxn(session.ID, txn.ID)
 
-if _, err := posts.Create(map[string]interface{}{"name": "Inside txn"}); err != nil {
+if _, err := posts.Create(map[string]any{"name": "Inside txn"}); err != nil {
 	_ = mg.Transactions.Abort(session, txn)
 	panic(err)
 }
@@ -350,12 +352,12 @@ Realtime subscriptions use WebSocket channels. Resolve a table name to its ID fi
 then subscribe.
 
 ```go
-func onMessage(event string, payload map[string]interface{}) error {
+func onMessage(event string, payload map[string]any) error {
 	fmt.Println(event, payload)
 	return nil
 }
 
-func onError(event string, payload map[string]interface{}) error {
+func onError(event string, payload map[string]any) error {
 	fmt.Println("error:", payload)
 	return nil
 }
@@ -424,7 +426,28 @@ if errors.Is(err, &client.MicrogenError{Kind: client.KindAPI, Status: 404}) {
 ```
 
 Kinds: `KindAPI`, `KindRequest`, `KindSerialization`, `KindWebSocket`,
-`KindInvalidArgument`.
+`KindInvalidArgument`. Realtime connection and subscription failures surface as
+`KindWebSocket` and wrap the underlying centrifuge error, so `errors.Is` / `errors.As`
+still work against the cause.
+
+## Contexts
+
+Every client has a `WithContext` method that returns a copy bound to a `context.Context`.
+Existing signatures are unchanged; use the returned value.
+
+```go
+ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+defer cancel()
+
+posts := mg.WithContext(ctx).Service("posts")
+resp, err := posts.Find()
+
+// Realtime metadata calls take a context directly.
+tableID, err := mg.Realtime.GetTableIDContext(ctx, "Movies")
+```
+
+`WithContext` on a client copy does not affect the original, and it does not apply to
+existing realtime subscriptions: centrifuge owns their lifecycle.
 
 ## Testing
 

@@ -1,16 +1,22 @@
 package client
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/mejik-dev/microgen-v3-go/options"
 	"github.com/mejik-dev/microgen-v3-go/utils"
 
 	"github.com/centrifugal/centrifuge-go"
 )
+
+// realtimeMetadataTimeout bounds the HTTP calls that resolve channel metadata.
+const realtimeMetadataTimeout = 30 * time.Second
 
 // RealtimeClient manages WebSocket subscriptions for database change events
 // (query channels) and Regol authentication events (auth channels) over
@@ -47,7 +53,7 @@ func NewRealtimeClient(streamURL, apiKey string, token *TokenStore) *RealtimeCli
 		tableKeys:          make(map[string]string),
 		deviceKeys:         make(map[string]string),
 	}
-	r.httpClient = NewHTTPClient(r.channelBaseURL()+"/channel/"+apiKey, nil, 0)
+	r.httpClient = NewHTTPClient(r.channelBaseURL()+"/channel/"+apiKey, nil, realtimeMetadataTimeout)
 	return r
 }
 
@@ -55,12 +61,19 @@ func NewRealtimeClient(streamURL, apiKey string, token *TokenStore) *RealtimeCli
 // the channel endpoint. The returned channel name is expected to be shaped like
 // "...:{table_id}:..." and its second segment is returned.
 func (r *RealtimeClient) GetTableID(tableName string) (string, error) {
+	return r.GetTableIDContext(context.Background(), tableName)
+}
+
+// GetTableIDContext is GetTableID bound to ctx, so callers can bound or cancel
+// the metadata request.
+func (r *RealtimeClient) GetTableIDContext(ctx context.Context, tableName string) (string, error) {
 	httpClient := r.httpClient
 	if httpClient == nil {
-		httpClient = NewHTTPClient(r.channelBaseURL()+"/channel/"+r.apiKey, nil, 0)
+		httpClient = NewHTTPClient(r.channelBaseURL()+"/channel/"+r.apiKey, nil, realtimeMetadataTimeout)
 	}
+	httpClient = httpClient.WithContext(ctx)
 
-	resp, httpErr := httpClient.Get("/"+tableName, nil)
+	resp, httpErr := httpClient.Get("/"+url.PathEscape(tableName), nil)
 	if httpErr != nil {
 		return "", fmt.Errorf("realtime: failed to resolve table %q: %w", tableName, httpErr)
 	}
@@ -164,17 +177,17 @@ func (r *RealtimeClient) startSubscription(target, channel string, opts options.
 	sub, err := client.NewSubscription(channel)
 	if err != nil {
 		_ = client.Close()
-		return "", err
+		return "", websocketError("failed to create subscription", err)
 	}
 	sub.OnPublish(&subEventHandler{onMessage: opts.OnMessage})
 
 	if err := client.Connect(); err != nil {
 		_ = client.Close()
-		return "", err
+		return "", websocketError("failed to connect", err)
 	}
 	if err := sub.Subscribe(); err != nil {
 		_ = client.Close()
-		return "", err
+		return "", websocketError("failed to subscribe", err)
 	}
 
 	r.mu.Lock()
@@ -252,19 +265,48 @@ func (r *RealtimeClient) removeSubscription(key string, regol bool) error {
 // wsURL converts the stream base URL into a WebSocket URL and appends the
 // stored bearer token only when one is present.
 func (r *RealtimeClient) wsURL() string {
-	url := strings.Replace(r.streamURL, "http", "ws", 1) +
-		"/connection/" + r.apiKey + "/websocket"
-	if token := r.storedToken(); token != "" {
-		url += "?token=" + token
+	parsed, err := url.Parse(r.streamURL)
+	if err != nil {
+		return ""
 	}
-	return url
+
+	switch parsed.Scheme {
+	case "http":
+		parsed.Scheme = "ws"
+	case "https":
+		parsed.Scheme = "wss"
+	}
+
+	parsed.Path = strings.TrimRight(parsed.Path, "/") +
+		"/connection/" + url.PathEscape(r.apiKey) + "/websocket"
+
+	query := parsed.Query()
+	if token := r.storedToken(); token != "" {
+		query.Set("token", token)
+	}
+	parsed.RawQuery = query.Encode()
+
+	return parsed.String()
 }
 
 // channelBaseURL derives the HTTP base used to resolve channel metadata from
 // the stream URL.
 func (r *RealtimeClient) channelBaseURL() string {
-	base := strings.Replace(r.streamURL, "wss://", "https://", 1)
-	return strings.Replace(base, "ws://", "http://", 1)
+	parsed, err := url.Parse(r.streamURL)
+	if err != nil {
+		return ""
+	}
+
+	switch parsed.Scheme {
+	case "ws":
+		parsed.Scheme = "http"
+	case "wss":
+		parsed.Scheme = "https"
+	}
+
+	parsed.Path = strings.TrimRight(parsed.Path, "/")
+
+	return parsed.String()
 }
 
 // queryChannel builds "query:{tableID}:{event}" and appends the serialized
@@ -294,9 +336,6 @@ func (r *RealtimeClient) eventName(event string) string {
 
 // storedToken returns the shared token, tolerating a nil store.
 func (r *RealtimeClient) storedToken() string {
-	if r.token == nil {
-		return ""
-	}
 	return r.token.Get()
 }
 

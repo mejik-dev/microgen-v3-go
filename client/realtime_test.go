@@ -1,6 +1,7 @@
 package client
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 
@@ -100,5 +101,61 @@ func TestRealtimeCloseEmpty(t *testing.T) {
 	}
 	if err := r.Unsubscribe("missing"); err == nil {
 		t.Fatal("expected an error unsubscribing an unknown key")
+	}
+}
+
+func TestRealtimeWSURLTrailingSlash(t *testing.T) {
+	r := NewRealtimeClient("https://stream.example.com/", "key1", NewTokenStore())
+
+	got := r.wsURL()
+	want := "wss://stream.example.com/connection/key1/websocket"
+	if got != want {
+		t.Errorf("expected %q, got %q", want, got)
+	}
+}
+
+func TestRealtimeWSURLEscapesToken(t *testing.T) {
+	store := NewTokenStore()
+	store.Set("tok en&x=y")
+	r := NewRealtimeClient("https://stream.example.com", "key1", store)
+
+	parsed, err := url.Parse(r.wsURL())
+	if err != nil {
+		t.Fatalf("invalid ws URL: %v", err)
+	}
+	if got := parsed.Query().Get("token"); got != "tok en&x=y" {
+		t.Errorf("expected the token to round-trip, got %q", got)
+	}
+}
+
+func TestRealtimeChannelBaseURL(t *testing.T) {
+	cases := []struct {
+		stream string
+		want   string
+	}{
+		{"wss://stream.example.com", "https://stream.example.com"},
+		{"ws://stream.example.com", "http://stream.example.com"},
+		{"https://stream.example.com/", "https://stream.example.com"},
+	}
+
+	for _, tc := range cases {
+		r := NewRealtimeClient(tc.stream, "key1", NewTokenStore())
+		if got := r.channelBaseURL(); got != tc.want {
+			t.Errorf("channelBaseURL(%q) = %q, want %q", tc.stream, got, tc.want)
+		}
+	}
+}
+
+func TestRealtimeGetTableIDEscapesName(t *testing.T) {
+	server, requests := newCaptureServer(t, 200, `{"name":"query:123:CREATE_RECORD"}`)
+
+	r := NewRealtimeClient(server.URL, "key1", NewTokenStore())
+	if _, err := r.GetTableID("a/b"); err != nil {
+		t.Fatalf("GetTableID returned error: %v", err)
+	}
+
+	req := takeRequest(t, requests)
+	if req.rawPath != "/channel/key1/a%2Fb" {
+		t.Errorf("expected escaped table name, got %q", req.rawPath)
 	}
 }

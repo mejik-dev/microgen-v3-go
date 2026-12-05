@@ -1,7 +1,7 @@
 package client
 
 import (
-	"strings"
+	"context"
 	"time"
 
 	"github.com/mejik-dev/microgen-v3-go/options"
@@ -12,23 +12,30 @@ import (
 // a shared *TokenStore so the Auth, Storage and Transaction clients observe the
 // same session.
 type AuthClient struct {
-	url        string
 	token      *TokenStore
 	httpClient *HTTPClient
 }
 
 // NewAuthClient builds an AuthClient rooted at url (already the "{baseURL}/auth"
-// prefix) sharing token with the other feature clients.
+// prefix) sharing token with the other feature clients. A nil token store is
+// replaced with an empty one.
 func NewAuthClient(url string, token *TokenStore, timeout time.Duration) *AuthClient {
 	if token == nil {
 		token = NewTokenStore()
 	}
 
 	return &AuthClient{
-		url:        url,
 		token:      token,
 		httpClient: NewHTTPClient(url, nil, timeout),
 	}
+}
+
+// WithContext returns a copy of the client that sends every request with ctx.
+// The receiver is left untouched; use the returned value.
+func (a *AuthClient) WithContext(ctx context.Context) *AuthClient {
+	cloned := *a
+	cloned.httpClient = a.httpClient.WithContext(ctx)
+	return &cloned
 }
 
 // Token returns the currently stored bearer token, or "" when unset.
@@ -50,7 +57,7 @@ func (a *AuthClient) postToken(path string, body map[string]any) (*TokenResponse
 	}
 
 	var tr TokenResponse
-	if err := decodeInto(resp.Data, &tr); err != nil {
+	if err := decodeResponseBody(resp, &tr); err != nil {
 		return nil, err
 	}
 
@@ -76,7 +83,7 @@ func (a *AuthClient) Logout() (*TokenResponse, *MicrogenError) {
 	}
 
 	var tr TokenResponse
-	if err := decodeInto(resp.Data, &tr); err != nil {
+	if err := decodeResponseBody(resp, &tr); err != nil {
 		return nil, err
 	}
 
@@ -87,8 +94,10 @@ func (a *AuthClient) Logout() (*TokenResponse, *MicrogenError) {
 // User fetches the current user profile. When a UserOptions with a non-nil
 // Lookup is supplied, a $lookup query is appended.
 func (a *AuthClient) User(opts ...*options.UserOptions) (map[string]any, *MicrogenError) {
-	var path strings.Builder
-	path.WriteString("/user")
+	// Plain concatenation is deliberate: the loop appends at most one query
+	// string, so strings.Builder would add a buffer allocation without saving
+	// any copying.
+	path := "/user"
 
 	for _, opt := range opts {
 		if opt == nil || opt.Lookup == nil {
@@ -100,19 +109,18 @@ func (a *AuthClient) User(opts ...*options.UserOptions) (map[string]any, *Microg
 			return nil, serializationError(err)
 		}
 		if query != "" {
-			path.WriteString("?")
-			path.WriteString(query)
+			path += "?" + query
 		}
 		break
 	}
 
-	resp, err := a.httpClient.Get(path.String(), bearerHeader(a.token.Get()))
+	resp, err := a.httpClient.Get(path, bearerHeader(a.token.Get()))
 	if err != nil {
 		return nil, err
 	}
 
 	var user map[string]any
-	if err := decodeInto(resp.Data, &user); err != nil {
+	if err := decodeResponseBody(resp, &user); err != nil {
 		return nil, err
 	}
 
@@ -127,7 +135,7 @@ func (a *AuthClient) Update(body map[string]any) (map[string]any, *MicrogenError
 	}
 
 	var user map[string]any
-	if err := decodeInto(resp.Data, &user); err != nil {
+	if err := decodeResponseBody(resp, &user); err != nil {
 		return nil, err
 	}
 
@@ -143,7 +151,7 @@ func (a *AuthClient) VerifyToken() (*TokenResponse, *MicrogenError) {
 	}
 
 	var tr TokenResponse
-	if err := decodeInto(resp.Data, &tr); err != nil {
+	if err := decodeResponseBody(resp, &tr); err != nil {
 		return nil, err
 	}
 
@@ -158,7 +166,7 @@ func (a *AuthClient) ChangePassword(body map[string]any) (*ChangePasswordRespons
 	}
 
 	var out ChangePasswordResponse
-	if err := decodeInto(resp.Data, &out); err != nil {
+	if err := decodeResponseBody(resp, &out); err != nil {
 		return nil, err
 	}
 
@@ -184,7 +192,7 @@ func (a *AuthClient) LoginWithRegolQR(body map[string]any) (*RegolResponse, *Mic
 	}
 
 	var out RegolResponse
-	if err := decodeInto(resp.Data, &out); err != nil {
+	if err := decodeResponseBody(resp, &out); err != nil {
 		return nil, err
 	}
 

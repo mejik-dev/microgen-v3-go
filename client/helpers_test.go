@@ -13,6 +13,7 @@ import (
 type capturedRequest struct {
 	method   string
 	path     string
+	rawPath  string
 	rawQuery string
 	query    url.Values
 	header   http.Header
@@ -34,6 +35,7 @@ func newCaptureServer(t *testing.T, status int, responseBody string, extraHeader
 		requests <- capturedRequest{
 			method:   r.Method,
 			path:     r.URL.Path,
+			rawPath:  r.URL.EscapedPath(),
 			rawQuery: r.URL.RawQuery,
 			query:    r.URL.Query(),
 			header:   r.Header.Clone(),

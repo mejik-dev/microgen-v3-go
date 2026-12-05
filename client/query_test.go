@@ -1,7 +1,9 @@
 package client
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -338,5 +340,140 @@ func TestBulkRejectsUnexpectedShape(t *testing.T) {
 	q := NewQueryClient(server.URL, nil, 0)
 	if _, err := q.CreateMany([]map[string]any{{"name": "a"}}, options.BulkCount); err == nil {
 		t.Fatal("expected a serialization error for an object without a count field")
+	}
+}
+
+func TestQueryClientResolvesTokenPerRequest(t *testing.T) {
+	server, requests := newCaptureServer(t, 200, `{"_id":"1"}`)
+
+	store := NewTokenStore()
+	q := NewQueryClientWithToken(server.URL, nil, store, 0)
+
+	if _, err := q.GetByID("1"); err != nil {
+		t.Fatalf("GetByID returned error: %v", err)
+	}
+	anonymous := takeRequest(t, requests)
+	if got := anonymous.header.Get("Authorization"); got != "" {
+		t.Errorf("expected no Authorization before a token is stored, got %q", got)
+	}
+
+	store.Set("tok123")
+	if _, err := q.GetByID("1"); err != nil {
+		t.Fatalf("GetByID returned error: %v", err)
+	}
+	authenticated := takeRequest(t, requests)
+	if got := authenticated.header.Get("Authorization"); got != "Bearer tok123" {
+		t.Errorf("expected the stored token to be sent, got %q", got)
+	}
+
+	store.Clear()
+	if _, err := q.GetByID("1"); err != nil {
+		t.Fatalf("GetByID returned error: %v", err)
+	}
+	cleared := takeRequest(t, requests)
+	if got := cleared.header.Get("Authorization"); got != "" {
+		t.Errorf("expected no Authorization after Clear, got %q", got)
+	}
+}
+
+func TestQueryClientTokenOverridesHeader(t *testing.T) {
+	server, requests := newCaptureServer(t, 200, `{"_id":"1"}`)
+
+	store := NewTokenStore()
+	store.Set("store-token")
+	q := NewQueryClientWithToken(server.URL, map[string]string{"Authorization": "Bearer stale"}, store, 0)
+
+	if _, err := q.GetByID("1"); err != nil {
+		t.Fatalf("GetByID returned error: %v", err)
+	}
+
+	req := takeRequest(t, requests)
+	if got := req.header.Get("Authorization"); got != "Bearer store-token" {
+		t.Errorf("expected the token store to win, got %q", got)
+	}
+}
+
+func TestQueryClientWithTxnKeepsToken(t *testing.T) {
+	server, requests := newCaptureServer(t, 200, `{"_id":"1"}`)
+
+	store := NewTokenStore()
+	store.Set("tok123")
+	q := NewQueryClientWithToken(server.URL, nil, store, 0).WithTxn("sess-1", "7")
+
+	if _, err := q.GetByID("1"); err != nil {
+		t.Fatalf("GetByID returned error: %v", err)
+	}
+
+	req := takeRequest(t, requests)
+	if got := req.header.Get("Authorization"); got != "Bearer tok123" {
+		t.Errorf("expected the token to survive WithTxn, got %q", got)
+	}
+}
+
+func TestQueryClientWithContextCanceled(t *testing.T) {
+	server, _ := newCaptureServer(t, 200, `{"_id":"1"}`)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	q := NewQueryClient(server.URL, nil, 0).WithContext(ctx)
+	_, err := q.GetByID("1")
+	if err == nil {
+		t.Fatal("expected a request error for a canceled context")
+	}
+	if err.Kind != KindRequest {
+		t.Errorf("expected KindRequest, got %d", err.Kind)
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("expected errors.Is(err, context.Canceled), got %v", err)
+	}
+}
+
+func TestQueryClientEscapesIDs(t *testing.T) {
+	server, requests := newCaptureServer(t, 200, `{"_id":"a/b?c"}`)
+
+	q := NewQueryClient(server.URL, nil, 0)
+	if _, err := q.GetByID("a/b?c"); err != nil {
+		t.Fatalf("GetByID returned error: %v", err)
+	}
+
+	req := takeRequest(t, requests)
+	if req.rawPath != "/a%2Fb%3Fc" {
+		t.Errorf("expected escaped path /a%%2Fb%%3Fc, got %q", req.rawPath)
+	}
+	if req.rawQuery != "" {
+		t.Errorf("expected the escaped id to stay out of the query, got %q", req.rawQuery)
+	}
+}
+
+func TestDeleteManyEscapesIDs(t *testing.T) {
+	server, requests := newCaptureServer(t, 200, `[{"_id":"1"}]`)
+
+	q := NewQueryClient(server.URL, nil, 0)
+	if _, err := q.DeleteMany([]string{"a&b", "c d"}, options.BulkNone); err != nil {
+		t.Fatalf("DeleteMany returned error: %v", err)
+	}
+
+	req := takeRequest(t, requests)
+	ids := req.query["recordIds"]
+	if len(ids) != 1 || ids[0] != "a&b,c d" {
+		t.Errorf("expected recordIds to round-trip as a&b,c d, got %#v", ids)
+	}
+}
+
+func TestWithTxnEscapesParams(t *testing.T) {
+	server, requests := newCaptureServer(t, 200, `{"_id":"1"}`)
+
+	q := NewQueryClient(server.URL, nil, 0).WithTxn("s 1", "a&b")
+	if _, err := q.GetByID("1"); err != nil {
+		t.Fatalf("GetByID returned error: %v", err)
+	}
+
+	req := takeRequest(t, requests)
+	if got := req.query.Get("$sid"); got != "s 1" {
+		t.Errorf("expected $sid to round-trip, got %q", got)
+	}
+	if got := req.query.Get("$txn"); got != "a&b" {
+		t.Errorf("expected $txn to round-trip, got %q", got)
 	}
 }

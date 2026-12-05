@@ -37,7 +37,10 @@ func (e *MicrogenError) Error() string {
 	case KindSerialization:
 		return fmt.Sprintf("Serialization error: %s", e.cause())
 	case KindWebSocket:
-		return fmt.Sprintf("WebSocket error: %s", e.Message)
+		if e.Err == nil {
+			return fmt.Sprintf("WebSocket error: %s", e.Message)
+		}
+		return fmt.Sprintf("WebSocket error: %s: %s", e.Message, e.Err)
 	case KindInvalidArgument:
 		return fmt.Sprintf("Invalid argument: %s", e.Message)
 	default:
@@ -92,8 +95,8 @@ func serializationError(err error) *MicrogenError {
 	return &MicrogenError{Kind: KindSerialization, Err: err}
 }
 
-func websocketError(msg string) *MicrogenError {
-	return &MicrogenError{Kind: KindWebSocket, Message: msg}
+func websocketError(msg string, cause error) *MicrogenError {
+	return &MicrogenError{Kind: KindWebSocket, Message: msg, Err: cause}
 }
 
 func invalidArgument(msg string) *MicrogenError {

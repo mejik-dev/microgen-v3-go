@@ -20,6 +20,7 @@ type HTTPClient struct {
 	baseURL        string
 	defaultHeaders map[string]string
 	client         *http.Client
+	ctx            context.Context
 }
 
 // HTTPResponse is the decoded result of an HTTP call.
@@ -36,16 +37,19 @@ type HTTPResponse struct {
 // NewHTTPClient builds an HTTPClient for baseURL. The supplied headers are
 // copied; the caller's map is never retained or mutated.
 func NewHTTPClient(baseURL string, headers map[string]string, timeout time.Duration) *HTTPClient {
-	defaults := make(map[string]string, len(headers))
-	for k, v := range headers {
-		defaults[k] = v
-	}
-
 	return &HTTPClient{
 		baseURL:        baseURL,
-		defaultHeaders: defaults,
+		defaultHeaders: copyHeaders(headers),
 		client:         &http.Client{Timeout: timeout},
 	}
+}
+
+// WithContext returns a copy of the client that sends every request with ctx.
+// The receiver is left untouched; use the returned value.
+func (h *HTTPClient) WithContext(ctx context.Context) *HTTPClient {
+	cloned := *h
+	cloned.ctx = ctx
+	return &cloned
 }
 
 // DoJSON marshals payload as JSON and sends it. A nil payload produces an empty
@@ -96,7 +100,12 @@ func (h *HTTPClient) Send(method, path string, payload any, headers map[string]s
 
 // do is the single request path shared by every helper.
 func (h *HTTPClient) do(method, path string, body io.Reader, contentType string, headers map[string]string) (*HTTPResponse, *MicrogenError) {
-	req, err := http.NewRequestWithContext(context.Background(), method, h.baseURL+path, body)
+	ctx := h.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	req, err := http.NewRequestWithContext(ctx, method, h.baseURL+path, body)
 	if err != nil {
 		return nil, requestError(err)
 	}

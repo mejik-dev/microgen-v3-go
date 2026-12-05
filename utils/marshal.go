@@ -51,7 +51,7 @@ func buildNestedQuery(value any, prefix string) (string, error) {
 
 // normalize round-trips an arbitrary Go value through encoding/json so the
 // builder only ever has to deal with the generic JSON value set: nil, bool,
-// string, json.Number, []interface{}, and map[string]interface{}.
+// string, json.Number, []any, and map[string]any.
 //
 // HTML escaping is disabled so characters such as '&' survive verbatim, and
 // numbers are decoded as json.Number so integer precision is preserved.

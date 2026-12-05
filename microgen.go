@@ -1,6 +1,11 @@
+// Package microgen provides the official Go SDK for the Microgen API, a
+// no-code backend platform. NewClient returns a Client whose Auth, Storage,
+// Realtime and Transactions sub-clients share a single bearer token store, and
+// whose Service method returns per-table CRUD clients.
 package microgen
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -26,10 +31,10 @@ type Client struct {
 	Realtime     *client.RealtimeClient
 	Transactions *client.TransactionClient
 
-	apiKey   string
 	queryURL string
 	timeout  time.Duration
 
+	ctx   context.Context
 	token *client.TokenStore
 }
 
@@ -50,17 +55,17 @@ func DefaultStreamURL() string {
 	return defaultStream
 }
 
-// NewClient builds a Client from options. It returns an error when APIKey is
-// empty. Auth, Storage and Transactions share a single token store, so logging
-// in through Auth authenticates every other client.
-func NewClient(options ClientOptions) (*Client, error) {
-	if strings.TrimSpace(options.APIKey) == "" {
+// NewClient builds a Client from opts. It returns an error when APIKey is
+// empty. Auth, Storage, Transactions and every Service query client share a
+// single token store, so logging in through Auth authenticates all of them.
+func NewClient(opts ClientOptions) (*Client, error) {
+	if strings.TrimSpace(opts.APIKey) == "" {
 		return nil, fmt.Errorf("microgen: apiKey is required")
 	}
 
 	secure := true
-	if options.IsSecure != nil {
-		secure = *options.IsSecure
+	if opts.IsSecure != nil {
+		secure = *opts.IsSecure
 	}
 
 	scheme := "https"
@@ -70,23 +75,23 @@ func NewClient(options ClientOptions) (*Client, error) {
 		wsScheme = "ws"
 	}
 
-	host := options.Host
+	host := opts.Host
 	if host == "" {
 		host = defaultHost
 	}
 
-	queryURL := options.QueryURL
+	queryURL := opts.QueryURL
 	if queryURL == "" {
 		queryURL = scheme + "://database-query." + host + "/api/v1/"
 	}
-	baseURL := strings.TrimRight(queryURL, "/") + "/" + options.APIKey
+	baseURL := strings.TrimRight(queryURL, "/") + "/" + opts.APIKey
 
-	streamURL := options.StreamURL
+	streamURL := opts.StreamURL
 	if streamURL == "" {
 		streamURL = wsScheme + "://database-stream." + host
 	}
 
-	timeout := options.Timeout
+	timeout := opts.Timeout
 	if timeout == 0 {
 		timeout = defaultTimeout
 	}
@@ -96,13 +101,24 @@ func NewClient(options ClientOptions) (*Client, error) {
 	return &Client{
 		Auth:         client.NewAuthClient(baseURL+"/auth", token, timeout),
 		Storage:      client.NewStorageClient(baseURL+"/storage", token, timeout),
-		Realtime:     client.NewRealtimeClient(streamURL, options.APIKey, token),
+		Realtime:     client.NewRealtimeClient(streamURL, opts.APIKey, token),
 		Transactions: client.NewTransactionClient(baseURL, token, timeout),
-		apiKey:       options.APIKey,
 		queryURL:     baseURL,
 		timeout:      timeout,
 		token:        token,
 	}, nil
+}
+
+// WithContext returns a copy of the client whose HTTP requests use ctx. The
+// receiver is left untouched; use the returned value. Realtime subscriptions
+// are unaffected by ctx; use Realtime.GetTableIDContext for metadata calls.
+func (c *Client) WithContext(ctx context.Context) *Client {
+	cloned := *c
+	cloned.ctx = ctx
+	cloned.Auth = c.Auth.WithContext(ctx)
+	cloned.Storage = c.Storage.WithContext(ctx)
+	cloned.Transactions = c.Transactions.WithContext(ctx)
+	return &cloned
 }
 
 // Token returns the currently stored bearer token, or "" when unset.
@@ -115,17 +131,13 @@ func (c *Client) SaveToken(token string) {
 	c.token.Set(token)
 }
 
-// Service returns a CRUD client for the named table. A fresh header map is
-// built for each call so the shared state is never mutated.
+// Service returns a CRUD client for the named table. The client resolves the
+// shared bearer token on every request, so a service created before login is
+// authenticated after it.
 func (c *Client) Service(name string) *client.QueryClient {
-	return client.NewQueryClient(c.queryURL+"/"+name, c.headers(), c.timeout)
-}
-
-// headers builds a fresh Authorization header map from the shared token store.
-func (c *Client) headers() map[string]string {
-	headers := map[string]string{}
-	if token := c.token.Get(); token != "" {
-		headers["Authorization"] = "Bearer " + token
+	svc := client.NewQueryClientWithToken(c.queryURL+"/"+name, nil, c.token, c.timeout)
+	if c.ctx != nil {
+		svc = svc.WithContext(c.ctx)
 	}
-	return headers
+	return svc
 }

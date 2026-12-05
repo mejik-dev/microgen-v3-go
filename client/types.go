@@ -75,22 +75,37 @@ func NewTokenStore() *TokenStore {
 	return &TokenStore{}
 }
 
-// Get returns the stored token, or "" when none is set.
+// Get returns the stored token, or "" when none is set. It is safe to call on
+// a nil store.
 func (s *TokenStore) Get() string {
+	if s == nil {
+		return ""
+	}
+
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.token
 }
 
-// Set replaces the stored token.
+// Set replaces the stored token. It is safe to call on a nil store, where it is
+// a no-op.
 func (s *TokenStore) Set(token string) {
+	if s == nil {
+		return
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.token = token
 }
 
-// Clear removes the stored token.
+// Clear removes the stored token. It is safe to call on a nil store, where it
+// is a no-op.
 func (s *TokenStore) Clear() {
+	if s == nil {
+		return
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.token = ""
