@@ -13,7 +13,7 @@ func TestUpdateBodyMarshalWithInc(t *testing.T) {
 		t.Fatalf("marshal failed: %v", err)
 	}
 
-	var decoded map[string]interface{}
+	var decoded map[string]any
 	if err := json.Unmarshal(raw, &decoded); err != nil {
 		t.Fatalf("unmarshal failed: %v", err)
 	}
@@ -21,7 +21,7 @@ func TestUpdateBodyMarshalWithInc(t *testing.T) {
 	if decoded["name"] != "Updated" {
 		t.Errorf("expected name=Updated, got %#v", decoded["name"])
 	}
-	inc, ok := decoded["$inc"].(map[string]interface{})
+	inc, ok := decoded["$inc"].(map[string]any)
 	if !ok {
 		t.Fatalf("expected $inc object, got %#v", decoded["$inc"])
 	}
@@ -41,7 +41,7 @@ func TestUpdateBodyMarshalWithoutInc(t *testing.T) {
 		t.Fatalf("marshal failed: %v", err)
 	}
 
-	var decoded map[string]interface{}
+	var decoded map[string]any
 	if err := json.Unmarshal(raw, &decoded); err != nil {
 		t.Fatalf("unmarshal failed: %v", err)
 	}
@@ -74,7 +74,7 @@ func TestFieldFilterSerialization(t *testing.T) {
 		t.Fatalf("marshal failed: %v", err)
 	}
 
-	var decoded map[string]interface{}
+	var decoded map[string]any
 	if err := json.Unmarshal(filtered, &decoded); err != nil {
 		t.Fatalf("unmarshal failed: %v", err)
 	}
@@ -116,7 +116,7 @@ func TestSortDirectionValues(t *testing.T) {
 }
 
 func TestFindOptionsChain(t *testing.T) {
-	opts := Find().SetLimit(10).SetSkip(2).SetSort("name").SetLookup("*").SetSelect([]interface{}{"name"}).SetOr([]interface{}{"a"})
+	opts := Find().SetLimit(10).SetSkip(2).SetSort("name").SetLookup("*").SetSelect([]any{"name"}).SetOr([]any{"a"})
 
 	if opts.Limit == nil || *opts.Limit != 10 {
 		t.Errorf("expected limit 10, got %#v", opts.Limit)
@@ -133,14 +133,14 @@ func TestFindOptionsChain(t *testing.T) {
 }
 
 func TestGetByIDOptionsChain(t *testing.T) {
-	opts := GetByID().SetLookup("*").SetSelect([]interface{}{"name"})
+	opts := GetByID().SetLookup("*").SetSelect([]any{"name"})
 	if opts.Lookup != "*" || opts.Select == nil {
 		t.Errorf("unexpected options: %#v", opts)
 	}
 }
 
 func TestCountOptionsChain(t *testing.T) {
-	opts := Count().SetWhere(WhereClause{"active": true}).SetOr([]interface{}{"a"})
+	opts := Count().SetWhere(WhereClause{"active": true}).SetOr([]any{"a"})
 	if opts.Where["active"] != true || opts.Or == nil {
 		t.Errorf("unexpected options: %#v", opts)
 	}

@@ -126,7 +126,7 @@ func buildFindQuery(opts *options.FindOptions) (string, *MicrogenError) {
 		return "", nil
 	}
 
-	filter := make(map[string]interface{})
+	filter := make(map[string]any)
 
 	if opts.Or != nil {
 		filter["$or"] = opts.Or
@@ -164,7 +164,7 @@ func buildGetByIDQuery(opts *options.GetByIDOptions) (string, *MicrogenError) {
 		return "", nil
 	}
 
-	filter := make(map[string]interface{})
+	filter := make(map[string]any)
 	if opts.Select != nil {
 		filter["$select"] = opts.Select
 	}
@@ -186,7 +186,7 @@ func buildCountQuery(opts *options.CountOptions) (string, *MicrogenError) {
 		return "", nil
 	}
 
-	filter := make(map[string]interface{})
+	filter := make(map[string]any)
 	if opts.Or != nil {
 		filter["$or"] = opts.Or
 	}
@@ -281,7 +281,7 @@ func (q *QueryClient) GetByID(id string, opts ...*options.GetByIDOptions) (*Sing
 }
 
 // Create inserts a single record.
-func (q *QueryClient) Create(body map[string]interface{}) (*SingleResponse, *MicrogenError) {
+func (q *QueryClient) Create(body map[string]any) (*SingleResponse, *MicrogenError) {
 	resp, mgErr := q.httpClient.Post(q.withTxn(""), body, q.headers)
 	if mgErr != nil {
 		return nil, mgErr
@@ -302,7 +302,7 @@ func (q *QueryClient) Create(body map[string]interface{}) (*SingleResponse, *Mic
 // CreateMany inserts several records at once. body is typically a slice of
 // maps. The bulk parameter controls the response shape: BulkNone yields the
 // created records in Data, while BulkCount/BulkTotal yield an affected Count.
-func (q *QueryClient) CreateMany(body interface{}, bulk options.BulkBehavior) (*BulkResponse, *MicrogenError) {
+func (q *QueryClient) CreateMany(body any, bulk options.BulkBehavior) (*BulkResponse, *MicrogenError) {
 	resp, mgErr := q.httpClient.Post(q.withTxn(""), body, q.bulkHeaders(bulk))
 	if mgErr != nil {
 		return nil, mgErr
@@ -323,7 +323,7 @@ func (q *QueryClient) CreateMany(body interface{}, bulk options.BulkBehavior) (*
 
 // UpdateByID patches a single record. body may be a map[string]interface{} or
 // an *options.UpdateBody (supporting $inc).
-func (q *QueryClient) UpdateByID(id string, body interface{}) (*SingleResponse, *MicrogenError) {
+func (q *QueryClient) UpdateByID(id string, body any) (*SingleResponse, *MicrogenError) {
 	resp, mgErr := q.httpClient.Patch(q.withTxn("/"+id), body, q.headers)
 	if mgErr != nil {
 		return nil, mgErr
@@ -345,7 +345,7 @@ func (q *QueryClient) UpdateByID(id string, body interface{}) (*SingleResponse, 
 // an *options.UpdateBody (supporting $inc); the API also accepts a slice of
 // records each carrying its own "_id". The bulk parameter controls the response
 // shape.
-func (q *QueryClient) UpdateMany(body interface{}, bulk options.BulkBehavior) (*BulkResponse, *MicrogenError) {
+func (q *QueryClient) UpdateMany(body any, bulk options.BulkBehavior) (*BulkResponse, *MicrogenError) {
 	resp, mgErr := q.httpClient.Patch(q.withTxn(""), body, q.bulkHeaders(bulk))
 	if mgErr != nil {
 		return nil, mgErr
@@ -407,7 +407,7 @@ func (q *QueryClient) DeleteMany(ids []string, bulk options.BulkBehavior) (*Bulk
 }
 
 // Link attaches related records to a record using the LINK method.
-func (q *QueryClient) Link(id string, body map[string]interface{}) (*SingleResponse, *MicrogenError) {
+func (q *QueryClient) Link(id string, body map[string]any) (*SingleResponse, *MicrogenError) {
 	resp, mgErr := q.httpClient.Send("LINK", q.withTxn("/"+id), body, q.headers)
 	if mgErr != nil {
 		return nil, mgErr
@@ -426,7 +426,7 @@ func (q *QueryClient) Link(id string, body map[string]interface{}) (*SingleRespo
 }
 
 // Unlink detaches related records from a record using the UNLINK method.
-func (q *QueryClient) Unlink(id string, body map[string]interface{}) (*SingleResponse, *MicrogenError) {
+func (q *QueryClient) Unlink(id string, body map[string]any) (*SingleResponse, *MicrogenError) {
 	resp, mgErr := q.httpClient.Send("UNLINK", q.withTxn("/"+id), body, q.headers)
 	if mgErr != nil {
 		return nil, mgErr

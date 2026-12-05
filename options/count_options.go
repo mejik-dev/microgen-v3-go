@@ -3,7 +3,7 @@ package options
 // CountOptions configures a Count query.
 type CountOptions struct {
 	Where WhereClause
-	Or    interface{}
+	Or    any
 }
 
 // Count creates an empty CountOptions builder.
@@ -18,7 +18,7 @@ func (c *CountOptions) SetWhere(w WhereClause) *CountOptions {
 }
 
 // SetOr sets the list of alternative where clauses combined with OR.
-func (c *CountOptions) SetOr(or interface{}) *CountOptions {
+func (c *CountOptions) SetOr(or any) *CountOptions {
 	c.Or = or
 	return c
 }

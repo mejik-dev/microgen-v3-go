@@ -8,7 +8,7 @@ import (
 // decodeInto re-encodes an already-decoded JSON value into out. It is shared by
 // the feature clients so response shapes are validated in one place and every
 // failure surfaces as a *MicrogenError.
-func decodeInto(data interface{}, out interface{}) *MicrogenError {
+func decodeInto(data any, out any) *MicrogenError {
 	raw, err := json.Marshal(data)
 	if err != nil {
 		return serializationError(err)
@@ -23,12 +23,12 @@ func decodeInto(data interface{}, out interface{}) *MicrogenError {
 
 // asMap coerces a decoded response body into a JSON object. A nil body yields a
 // nil map and no error.
-func asMap(data interface{}) (map[string]interface{}, *MicrogenError) {
+func asMap(data any) (map[string]any, *MicrogenError) {
 	if data == nil {
 		return nil, nil
 	}
 
-	m, ok := data.(map[string]interface{})
+	m, ok := data.(map[string]any)
 	if !ok {
 		return nil, serializationError(fmt.Errorf("expected JSON object, got %T", data))
 	}
@@ -38,19 +38,19 @@ func asMap(data interface{}) (map[string]interface{}, *MicrogenError) {
 
 // asMapSlice coerces a decoded response body into a JSON array of objects. A nil
 // body yields a nil slice and no error.
-func asMapSlice(data interface{}) ([]map[string]interface{}, *MicrogenError) {
+func asMapSlice(data any) ([]map[string]any, *MicrogenError) {
 	if data == nil {
 		return nil, nil
 	}
 
-	items, ok := data.([]interface{})
+	items, ok := data.([]any)
 	if !ok {
 		return nil, serializationError(fmt.Errorf("expected JSON array, got %T", data))
 	}
 
-	out := make([]map[string]interface{}, 0, len(items))
+	out := make([]map[string]any, 0, len(items))
 	for _, item := range items {
-		m, ok := item.(map[string]interface{})
+		m, ok := item.(map[string]any)
 		if !ok {
 			return nil, serializationError(fmt.Errorf("expected JSON object element, got %T", item))
 		}
@@ -66,12 +66,12 @@ func asMapSlice(data interface{}) ([]map[string]interface{}, *MicrogenError) {
 // JSON object carrying a "count" field when the x-bulk-response-type header is
 // set to count/total. Some API versions wrap the records under a "total" key,
 // which is recursed into for forward compatibility.
-func decodeBulk(data interface{}) ([]map[string]interface{}, int64, *MicrogenError) {
+func decodeBulk(data any) ([]map[string]any, int64, *MicrogenError) {
 	if data == nil {
 		return nil, 0, nil
 	}
 
-	if items, ok := data.([]interface{}); ok {
+	if items, ok := data.([]any); ok {
 		out, mgErr := asMapSlice(items)
 		if mgErr != nil {
 			return nil, 0, mgErr
@@ -79,7 +79,7 @@ func decodeBulk(data interface{}) ([]map[string]interface{}, int64, *MicrogenErr
 		return out, int64(len(out)), nil
 	}
 
-	obj, ok := data.(map[string]interface{})
+	obj, ok := data.(map[string]any)
 	if !ok {
 		return nil, 0, serializationError(fmt.Errorf("expected JSON array or count object, got %T", data))
 	}
@@ -100,7 +100,7 @@ func decodeBulk(data interface{}) ([]map[string]interface{}, int64, *MicrogenErr
 }
 
 // numericCount coerces a decoded JSON number into an int64.
-func numericCount(value interface{}) (int64, *MicrogenError) {
+func numericCount(value any) (int64, *MicrogenError) {
 	switch n := value.(type) {
 	case nil:
 		return 0, nil

@@ -91,7 +91,7 @@ func authenticate(t *testing.T, c *Client) {
 		t.Skip("MICROGEN_TOKEN or MICROGEN_EMAIL/MICROGEN_PASSWORD required for authenticated tests")
 	}
 
-	if _, err := c.Auth.Login(map[string]interface{}{"email": email, "password": password}); err != nil {
+	if _, err := c.Auth.Login(map[string]any{"email": email, "password": password}); err != nil {
 		t.Fatalf("login returned error: %v", err)
 	}
 }
@@ -116,12 +116,12 @@ func envEnabled(name string) bool {
 
 // renderJSONTemplate substitutes "{{UNIQ}}" and decodes the result as a JSON
 // object.
-func renderJSONTemplate(t *testing.T, raw, uniq string) map[string]interface{} {
+func renderJSONTemplate(t *testing.T, raw, uniq string) map[string]any {
 	t.Helper()
 
 	raw = strings.ReplaceAll(raw, "{{UNIQ}}", uniq)
 
-	var out map[string]interface{}
+	var out map[string]any
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
 		t.Fatalf("invalid JSON template %q: %v", raw, err)
 	}
@@ -130,8 +130,8 @@ func renderJSONTemplate(t *testing.T, raw, uniq string) map[string]interface{} {
 
 // variant clones body, suffixing every string value with marker so bulk creates
 // do not trip unique constraints.
-func variant(body map[string]interface{}, marker string) map[string]interface{} {
-	out := make(map[string]interface{}, len(body))
+func variant(body map[string]any, marker string) map[string]any {
+	out := make(map[string]any, len(body))
 	for key, value := range body {
 		if s, ok := value.(string); ok {
 			out[key] = s + "-" + marker
@@ -143,7 +143,7 @@ func variant(body map[string]interface{}, marker string) map[string]interface{} 
 }
 
 // recordIDs extracts the non-empty "_id" values from a record slice.
-func recordIDs(records []map[string]interface{}) []string {
+func recordIDs(records []map[string]any) []string {
 	ids := make([]string, 0, len(records))
 	for _, record := range records {
 		if id, ok := record["_id"].(string); ok && id != "" {
@@ -173,7 +173,7 @@ func TestIntegrationAuth(t *testing.T) {
 
 	c := newIntegrationClient(t)
 
-	login, err := c.Auth.Login(map[string]interface{}{
+	login, err := c.Auth.Login(map[string]any{
 		"email":    os.Getenv("MICROGEN_EMAIL"),
 		"password": os.Getenv("MICROGEN_PASSWORD"),
 	})
@@ -239,7 +239,7 @@ func TestIntegrationCRUD(t *testing.T) {
 	}
 
 	// Bulk create defaults to an array of the created records.
-	bulkBody := []map[string]interface{}{
+	bulkBody := []map[string]any{
 		variant(createBody, "a-"+uniq),
 		variant(createBody, "b-"+uniq),
 	}
@@ -265,9 +265,9 @@ func TestIntegrationCRUD(t *testing.T) {
 
 	// Bulk update answers with a count object: regression coverage for the
 	// tolerant bulk decoder.
-	updates := make([]map[string]interface{}, 0, len(bulkIDs))
+	updates := make([]map[string]any, 0, len(bulkIDs))
 	for _, bulkID := range bulkIDs {
-		record := make(map[string]interface{}, len(updateBody)+1)
+		record := make(map[string]any, len(updateBody)+1)
 		for key, value := range updateBody {
 			record[key] = value
 		}
@@ -381,7 +381,7 @@ func TestIntegrationRealtime(t *testing.T) {
 			default:
 			}
 		},
-		OnError: func(event string, payload map[string]interface{}) error {
+		OnError: func(event string, payload map[string]any) error {
 			t.Logf("realtime error event=%s payload=%v", event, payload)
 			return nil
 		},
@@ -445,7 +445,7 @@ func TestIntegrationQueryOptions(t *testing.T) {
 	}
 
 	// $select projection: field must be present and the limit honored.
-	projected, err := svc.Find(options.Find().SetSelect([]interface{}{filterField}).SetLimit(1))
+	projected, err := svc.Find(options.Find().SetSelect([]any{filterField}).SetLimit(1))
 	if err != nil {
 		t.Fatalf("Find with select/limit returned error: %v", err)
 	}
@@ -510,7 +510,7 @@ func TestIntegrationLinkUnlink(t *testing.T) {
 		}
 	})
 
-	linked, err := svc.Link(sourceID, map[string]interface{}{linkField: targetID})
+	linked, err := svc.Link(sourceID, map[string]any{linkField: targetID})
 	if err != nil {
 		t.Fatalf("Link returned error: %v", err)
 	}
@@ -518,7 +518,7 @@ func TestIntegrationLinkUnlink(t *testing.T) {
 		t.Fatalf("Link did not attach %s: %#v", targetID, linked.Data[linkField])
 	}
 
-	unlinked, err := svc.Unlink(sourceID, map[string]interface{}{linkField: targetID})
+	unlinked, err := svc.Unlink(sourceID, map[string]any{linkField: targetID})
 	if err != nil {
 		t.Fatalf("Unlink returned error: %v", err)
 	}
@@ -620,7 +620,7 @@ func TestIntegrationLogout(t *testing.T) {
 
 	c := newIntegrationClient(t)
 
-	if _, err := c.Auth.Login(map[string]interface{}{
+	if _, err := c.Auth.Login(map[string]any{
 		"email":    os.Getenv("MICROGEN_EMAIL"),
 		"password": os.Getenv("MICROGEN_PASSWORD"),
 	}); err != nil {
@@ -640,7 +640,7 @@ func TestIntegrationLogout(t *testing.T) {
 
 // firstStringField returns the alphabetically first field holding a non-empty
 // string, keeping query-option assertions deterministic.
-func firstStringField(body map[string]interface{}) (string, interface{}) {
+func firstStringField(body map[string]any) (string, any) {
 	keys := make([]string, 0, len(body))
 	for key := range body {
 		keys = append(keys, key)
@@ -656,7 +656,7 @@ func firstStringField(body map[string]interface{}) (string, interface{}) {
 }
 
 // containsID reports whether raw (a link field response) holds id.
-func containsID(raw interface{}, id string) bool {
+func containsID(raw any, id string) bool {
 	switch value := raw.(type) {
 	case string:
 		return value == id
@@ -666,7 +666,7 @@ func containsID(raw interface{}, id string) bool {
 				return true
 			}
 		}
-	case []interface{}:
+	case []any:
 		for _, item := range value {
 			if item == id {
 				return true

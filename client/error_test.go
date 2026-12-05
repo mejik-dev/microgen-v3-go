@@ -12,7 +12,7 @@ func TestErrorParsesStringMessage(t *testing.T) {
 	server, _ := newCaptureServer(t, http.StatusBadRequest, `{"message":"Bad request"}`)
 
 	q := NewQueryClient(server.URL, nil, 0)
-	_, err := q.Create(map[string]interface{}{"name": "x"})
+	_, err := q.Create(map[string]any{"name": "x"})
 	if err == nil {
 		t.Fatal("expected an error")
 	}
@@ -32,7 +32,7 @@ func TestErrorDoesNotPanicOnNonStringMessage(t *testing.T) {
 	server, _ := newCaptureServer(t, http.StatusUnauthorized, `{"message":{"code":401,"reason":"nope"}}`)
 
 	q := NewQueryClient(server.URL, nil, 0)
-	_, err := q.Create(map[string]interface{}{"name": "x"})
+	_, err := q.Create(map[string]any{"name": "x"})
 	if err == nil {
 		t.Fatal("expected an error")
 	}
@@ -48,7 +48,7 @@ func TestErrorDoesNotPanicOnNonJSONBody(t *testing.T) {
 	server, _ := newCaptureServer(t, http.StatusBadGateway, `upstream exploded`)
 
 	q := NewQueryClient(server.URL, nil, 0)
-	_, err := q.Create(map[string]interface{}{"name": "x"})
+	_, err := q.Create(map[string]any{"name": "x"})
 	if err == nil {
 		t.Fatal("expected an error")
 	}
@@ -62,7 +62,7 @@ func TestErrorDoesNotPanicOnEmptyBody(t *testing.T) {
 
 	q := NewQueryClient(server.URL, nil, 0)
 	// 204 is not an error, so the request should succeed with nil data.
-	if _, err := q.Create(map[string]interface{}{"name": "x"}); err != nil {
+	if _, err := q.Create(map[string]any{"name": "x"}); err != nil {
 		t.Fatalf("unexpected error for 204: %v", err)
 	}
 }
@@ -71,7 +71,7 @@ func TestErrorIsMatchesKindAndStatus(t *testing.T) {
 	server, _ := newCaptureServer(t, http.StatusForbidden, `{"message":"nope"}`)
 
 	q := NewQueryClient(server.URL, nil, 0)
-	_, err := q.Create(map[string]interface{}{"name": "x"})
+	_, err := q.Create(map[string]any{"name": "x"})
 	if err == nil {
 		t.Fatal("expected an error")
 	}

@@ -1,6 +1,7 @@
 package client
 
 import (
+	"strings"
 	"time"
 
 	"github.com/mejik-dev/microgen-v3-go/options"
@@ -42,7 +43,7 @@ func (a *AuthClient) SaveToken(token string) {
 
 // postToken performs an unauthenticated POST and, on success, stores the token
 // carried by the TokenResponse. It backs login, register and the social logins.
-func (a *AuthClient) postToken(path string, body map[string]interface{}) (*TokenResponse, *MicrogenError) {
+func (a *AuthClient) postToken(path string, body map[string]any) (*TokenResponse, *MicrogenError) {
 	resp, err := a.httpClient.Post(path, body, nil)
 	if err != nil {
 		return nil, err
@@ -58,18 +59,18 @@ func (a *AuthClient) postToken(path string, body map[string]interface{}) (*Token
 }
 
 // Login authenticates with email and password and stores the returned token.
-func (a *AuthClient) Login(body map[string]interface{}) (*TokenResponse, *MicrogenError) {
+func (a *AuthClient) Login(body map[string]any) (*TokenResponse, *MicrogenError) {
 	return a.postToken("/login", body)
 }
 
 // Register creates a new user account and stores the returned token.
-func (a *AuthClient) Register(body map[string]interface{}) (*TokenResponse, *MicrogenError) {
+func (a *AuthClient) Register(body map[string]any) (*TokenResponse, *MicrogenError) {
 	return a.postToken("/register", body)
 }
 
 // Logout ends the session, then clears the stored token.
 func (a *AuthClient) Logout() (*TokenResponse, *MicrogenError) {
-	resp, err := a.httpClient.Post("/logout", map[string]interface{}{}, bearerHeader(a.token.Get()))
+	resp, err := a.httpClient.Post("/logout", map[string]any{}, bearerHeader(a.token.Get()))
 	if err != nil {
 		return nil, err
 	}
@@ -85,30 +86,32 @@ func (a *AuthClient) Logout() (*TokenResponse, *MicrogenError) {
 
 // User fetches the current user profile. When a UserOptions with a non-nil
 // Lookup is supplied, a $lookup query is appended.
-func (a *AuthClient) User(opts ...*options.UserOptions) (map[string]interface{}, *MicrogenError) {
-	path := "/user"
+func (a *AuthClient) User(opts ...*options.UserOptions) (map[string]any, *MicrogenError) {
+	var path strings.Builder
+	path.WriteString("/user")
 
 	for _, opt := range opts {
 		if opt == nil || opt.Lookup == nil {
 			continue
 		}
 
-		query, err := utils.Marshal(map[string]interface{}{"$lookup": opt.Lookup})
+		query, err := utils.Marshal(map[string]any{"$lookup": opt.Lookup})
 		if err != nil {
 			return nil, serializationError(err)
 		}
 		if query != "" {
-			path += "?" + query
+			path.WriteString("?")
+			path.WriteString(query)
 		}
 		break
 	}
 
-	resp, err := a.httpClient.Get(path, bearerHeader(a.token.Get()))
+	resp, err := a.httpClient.Get(path.String(), bearerHeader(a.token.Get()))
 	if err != nil {
 		return nil, err
 	}
 
-	var user map[string]interface{}
+	var user map[string]any
 	if err := decodeInto(resp.Data, &user); err != nil {
 		return nil, err
 	}
@@ -117,13 +120,13 @@ func (a *AuthClient) User(opts ...*options.UserOptions) (map[string]interface{},
 }
 
 // Update patches the current user profile.
-func (a *AuthClient) Update(body map[string]interface{}) (map[string]interface{}, *MicrogenError) {
+func (a *AuthClient) Update(body map[string]any) (map[string]any, *MicrogenError) {
 	resp, err := a.httpClient.Patch("/user", body, bearerHeader(a.token.Get()))
 	if err != nil {
 		return nil, err
 	}
 
-	var user map[string]interface{}
+	var user map[string]any
 	if err := decodeInto(resp.Data, &user); err != nil {
 		return nil, err
 	}
@@ -134,7 +137,7 @@ func (a *AuthClient) Update(body map[string]interface{}) (map[string]interface{}
 // VerifyToken checks whether the stored token is still valid. The stored token
 // is not mutated.
 func (a *AuthClient) VerifyToken() (*TokenResponse, *MicrogenError) {
-	resp, err := a.httpClient.Post("/verify-token", map[string]interface{}{}, bearerHeader(a.token.Get()))
+	resp, err := a.httpClient.Post("/verify-token", map[string]any{}, bearerHeader(a.token.Get()))
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +151,7 @@ func (a *AuthClient) VerifyToken() (*TokenResponse, *MicrogenError) {
 }
 
 // ChangePassword updates the password of the authenticated user.
-func (a *AuthClient) ChangePassword(body map[string]interface{}) (*ChangePasswordResponse, *MicrogenError) {
+func (a *AuthClient) ChangePassword(body map[string]any) (*ChangePasswordResponse, *MicrogenError) {
 	resp, err := a.httpClient.Post("/change-password", body, bearerHeader(a.token.Get()))
 	if err != nil {
 		return nil, err
@@ -163,18 +166,18 @@ func (a *AuthClient) ChangePassword(body map[string]interface{}) (*ChangePasswor
 }
 
 // LoginWithGoogle exchanges a Google identity token and stores the SDK token.
-func (a *AuthClient) LoginWithGoogle(body map[string]interface{}) (*TokenResponse, *MicrogenError) {
+func (a *AuthClient) LoginWithGoogle(body map[string]any) (*TokenResponse, *MicrogenError) {
 	return a.postToken("/login/google", body)
 }
 
 // LoginWithFacebook exchanges a Facebook access token and stores the SDK token.
-func (a *AuthClient) LoginWithFacebook(body map[string]interface{}) (*TokenResponse, *MicrogenError) {
+func (a *AuthClient) LoginWithFacebook(body map[string]any) (*TokenResponse, *MicrogenError) {
 	return a.postToken("/login/facebook", body)
 }
 
 // LoginWithRegolQR begins a Regol QR handshake. It is unauthenticated and does
 // not touch the stored token.
-func (a *AuthClient) LoginWithRegolQR(body map[string]interface{}) (*RegolResponse, *MicrogenError) {
+func (a *AuthClient) LoginWithRegolQR(body map[string]any) (*RegolResponse, *MicrogenError) {
 	resp, err := a.httpClient.Post("/login/regol/qr", body, nil)
 	if err != nil {
 		return nil, err

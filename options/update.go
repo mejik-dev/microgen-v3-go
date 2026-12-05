@@ -6,7 +6,7 @@ import "encoding/json"
 // top level of the JSON object and adds a single "$inc" object only when Inc
 // contains entries.
 type UpdateBody struct {
-	Fields map[string]interface{}
+	Fields map[string]any
 	Inc    map[string]int64
 }
 
@@ -16,9 +16,9 @@ func Update() *UpdateBody {
 }
 
 // Set assigns a field to a value, replacing any previous value.
-func (u *UpdateBody) Set(field string, value interface{}) *UpdateBody {
+func (u *UpdateBody) Set(field string, value any) *UpdateBody {
 	if u.Fields == nil {
-		u.Fields = make(map[string]interface{})
+		u.Fields = make(map[string]any)
 	}
 	u.Fields[field] = value
 	return u
@@ -35,7 +35,7 @@ func (u *UpdateBody) SetInc(field string, delta int64) *UpdateBody {
 
 // MarshalJSON flattens Fields and appends "$inc" only when Inc is non-empty.
 func (u *UpdateBody) MarshalJSON() ([]byte, error) {
-	out := make(map[string]interface{}, len(u.Fields)+1)
+	out := make(map[string]any, len(u.Fields)+1)
 	for k, v := range u.Fields {
 		out[k] = v
 	}

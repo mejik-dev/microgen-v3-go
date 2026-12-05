@@ -106,7 +106,7 @@ func (t *TransactionClient) CreateSession() (*Session, *MicrogenError) {
 		return nil, mgErr
 	}
 
-	resp, mgErr := t.httpClient.Post(t.sessionsPath(), map[string]interface{}{}, headers)
+	resp, mgErr := t.httpClient.Post(t.sessionsPath(), map[string]any{}, headers)
 	if mgErr != nil {
 		return nil, mgErr
 	}
@@ -141,7 +141,7 @@ func (t *TransactionClient) CreateTransaction(session *Session) (*Transaction, *
 		return nil, mgErr
 	}
 
-	resp, mgErr := t.httpClient.Post(t.txnsPath(session), map[string]interface{}{}, headers)
+	resp, mgErr := t.httpClient.Post(t.txnsPath(session), map[string]any{}, headers)
 	if mgErr != nil {
 		return nil, mgErr
 	}
@@ -192,7 +192,7 @@ func (t *TransactionClient) Commit(session *Session, txn *Transaction) *Microgen
 		return mgErr
 	}
 
-	if _, mgErr := t.httpClient.Patch(t.txnPath(session, txn), map[string]interface{}{}, headers); mgErr != nil {
+	if _, mgErr := t.httpClient.Patch(t.txnPath(session, txn), map[string]any{}, headers); mgErr != nil {
 		return mgErr
 	}
 

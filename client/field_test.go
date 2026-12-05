@@ -65,14 +65,14 @@ func TestFieldCreate(t *testing.T) {
 		t.Errorf("expected POST, got %s", req.method)
 	}
 
-	var body map[string]interface{}
+	var body map[string]any
 	if err := json.Unmarshal(req.body, &body); err != nil {
 		t.Fatalf("invalid body: %v", err)
 	}
 	if body["name"] != "body" {
 		t.Errorf("expected name=body, got %#v", body["name"])
 	}
-	config, ok := body["config"].(map[string]interface{})
+	config, ok := body["config"].(map[string]any)
 	if !ok || config["type"] != "text" {
 		t.Errorf("expected config.type=text, got %#v", body["config"])
 	}

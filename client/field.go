@@ -4,25 +4,25 @@ import "time"
 
 // Field describes a column in a table's schema.
 type Field struct {
-	ID               string                 `json:"id"`
-	Name             string                 `json:"name"`
-	TableID          string                 `json:"tableId"`
-	ProjectID        string                 `json:"projectId"`
-	Type             string                 `json:"type"`
-	Options          map[string]interface{} `json:"options"`
-	IsLockedBySystem bool                   `json:"isLockedBySystem"`
-	IsRequired       bool                   `json:"isRequired"`
-	IsUnique         bool                   `json:"isUnique"`
-	DefaultValue     interface{}            `json:"defaultValue"`
+	ID               string         `json:"id"`
+	Name             string         `json:"name"`
+	TableID          string         `json:"tableId"`
+	ProjectID        string         `json:"projectId"`
+	Type             string         `json:"type"`
+	Options          map[string]any `json:"options"`
+	IsLockedBySystem bool           `json:"isLockedBySystem"`
+	IsRequired       bool           `json:"isRequired"`
+	IsUnique         bool           `json:"isUnique"`
+	DefaultValue     any            `json:"defaultValue"`
 }
 
 // FieldOptions is the "config" object sent when creating a field.
 type FieldOptions struct {
-	Type         string                 `json:"type"`
-	TypeOptions  map[string]interface{} `json:"typeOptions"`
-	IsRequired   *bool                  `json:"isRequired,omitempty"`
-	IsUnique     *bool                  `json:"isUnique,omitempty"`
-	DefaultValue interface{}            `json:"defaultValue,omitempty"`
+	Type         string         `json:"type"`
+	TypeOptions  map[string]any `json:"typeOptions"`
+	IsRequired   *bool          `json:"isRequired,omitempty"`
+	IsUnique     *bool          `json:"isUnique,omitempty"`
+	DefaultValue any            `json:"defaultValue,omitempty"`
 }
 
 // CreateFieldBody is the payload accepted by FieldClient.Create.

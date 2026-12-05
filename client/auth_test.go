@@ -14,7 +14,7 @@ func TestLoginStoresToken(t *testing.T) {
 	store := NewTokenStore()
 	auth := NewAuthClient(server.URL, store, 0)
 
-	resp, err := auth.Login(map[string]interface{}{"email": "a@b.c", "password": "x"})
+	resp, err := auth.Login(map[string]any{"email": "a@b.c", "password": "x"})
 	if err != nil {
 		t.Fatalf("Login returned error: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestUpdateUserSendsPatch(t *testing.T) {
 	store.Set("tok123")
 	auth := NewAuthClient(server.URL, store, 0)
 
-	if _, err := auth.Update(map[string]interface{}{"firstName": "Ega"}); err != nil {
+	if _, err := auth.Update(map[string]any{"firstName": "Ega"}); err != nil {
 		t.Fatalf("Update returned error: %v", err)
 	}
 
@@ -128,7 +128,7 @@ func TestChangePassword(t *testing.T) {
 	store.Set("tok123")
 	auth := NewAuthClient(server.URL, store, 0)
 
-	resp, err := auth.ChangePassword(map[string]interface{}{"password": "new"})
+	resp, err := auth.ChangePassword(map[string]any{"password": "new"})
 	if err != nil {
 		t.Fatalf("ChangePassword returned error: %v", err)
 	}
@@ -149,7 +149,7 @@ func TestLoginWithRegolQRIsUnauthenticated(t *testing.T) {
 	store.Set("should-not-be-sent")
 	auth := NewAuthClient(server.URL, store, 0)
 
-	resp, err := auth.LoginWithRegolQR(map[string]interface{}{"deviceId": "d1"})
+	resp, err := auth.LoginWithRegolQR(map[string]any{"deviceId": "d1"})
 	if err != nil {
 		t.Fatalf("LoginWithRegolQR returned error: %v", err)
 	}
@@ -173,11 +173,11 @@ func TestSocialLoginPaths(t *testing.T) {
 		call func(*AuthClient) *MicrogenError
 	}{
 		{"google", "/login/google", func(a *AuthClient) *MicrogenError {
-			_, err := a.LoginWithGoogle(map[string]interface{}{"idToken": "x"})
+			_, err := a.LoginWithGoogle(map[string]any{"idToken": "x"})
 			return err
 		}},
 		{"facebook", "/login/facebook", func(a *AuthClient) *MicrogenError {
-			_, err := a.LoginWithFacebook(map[string]interface{}{"accessToken": "x"})
+			_, err := a.LoginWithFacebook(map[string]any{"accessToken": "x"})
 			return err
 		}},
 	}
@@ -203,7 +203,7 @@ func TestRegisterStoresToken(t *testing.T) {
 	store := NewTokenStore()
 	auth := NewAuthClient(server.URL, store, 0)
 
-	if _, err := auth.Register(map[string]interface{}{"email": "new@b.c"}); err != nil {
+	if _, err := auth.Register(map[string]any{"email": "new@b.c"}); err != nil {
 		t.Fatalf("Register returned error: %v", err)
 	}
 	if store.Get() != "reg" {

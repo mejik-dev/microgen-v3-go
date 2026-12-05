@@ -17,8 +17,8 @@ const (
 type SubscribeOptions struct {
 	Event        string
 	Where        WhereClause
-	OnMessage    func(event string, payload map[string]interface{}) error
-	OnError      func(event string, payload map[string]interface{}) error
+	OnMessage    func(event string, payload map[string]any) error
+	OnError      func(event string, payload map[string]any) error
 	OnConnect    func()
 	OnDisconnect func()
 }

@@ -65,7 +65,7 @@ func (r *RealtimeClient) GetTableID(tableName string) (string, error) {
 		return "", fmt.Errorf("realtime: failed to resolve table %q: %w", tableName, httpErr)
 	}
 
-	data, ok := resp.Data.(map[string]interface{})
+	data, ok := resp.Data.(map[string]any)
 	if !ok {
 		return "", fmt.Errorf("realtime: unexpected response resolving table %q", tableName)
 	}
@@ -272,7 +272,7 @@ func (r *RealtimeClient) channelBaseURL() string {
 func (r *RealtimeClient) queryChannel(tableID string, opts options.SubscribeOptions) string {
 	channel := "query:" + tableID + ":" + r.eventName(opts.Event)
 	if len(opts.Where) > 0 {
-		if query, err := utils.Marshal(map[string]interface{}(opts.Where)); err == nil && query != "" {
+		if query, err := utils.Marshal(map[string]any(opts.Where)); err == nil && query != "" {
 			channel += ":" + query
 		}
 	}
@@ -305,7 +305,7 @@ func (r *RealtimeClient) storedToken() string {
 type eventHandler struct {
 	onConnect    func()
 	onDisconnect func()
-	onError      func(event string, payload map[string]interface{}) error
+	onError      func(event string, payload map[string]any) error
 }
 
 func (h *eventHandler) OnConnect(_ *centrifuge.Client, _ centrifuge.ConnectEvent) {
@@ -324,12 +324,12 @@ func (h *eventHandler) OnError(_ *centrifuge.Client, e centrifuge.ErrorEvent) {
 	if h.onError == nil {
 		return
 	}
-	_ = h.onError(options.RealtimeError, map[string]interface{}{"message": e.Message})
+	_ = h.onError(options.RealtimeError, map[string]any{"message": e.Message})
 }
 
 // subEventHandler adapts a channel publication to the OnMessage callback.
 type subEventHandler struct {
-	onMessage func(event string, payload map[string]interface{}) error
+	onMessage func(event string, payload map[string]any) error
 }
 
 func (s *subEventHandler) OnPublish(_ *centrifuge.Subscription, e centrifuge.PublishEvent) {
@@ -347,6 +347,6 @@ func (s *subEventHandler) OnPublish(_ *centrifuge.Subscription, e centrifuge.Pub
 
 // Message is the shape published to realtime channels.
 type Message struct {
-	Event   string                 `json:"eventType"`
-	Payload map[string]interface{} `json:"payload"`
+	Event   string         `json:"eventType"`
+	Payload map[string]any `json:"payload"`
 }

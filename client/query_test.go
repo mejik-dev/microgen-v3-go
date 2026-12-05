@@ -19,7 +19,7 @@ func TestFindBuildsQueryAndReadsPagination(t *testing.T) {
 	resp, err := q.Find(options.Find().
 		SetLimit(10).
 		SetSkip(2).
-		SetSelect([]interface{}{"name", "notes"}).
+		SetSelect([]any{"name", "notes"}).
 		SetWhere(options.WhereClause{"name": &options.FieldFilter{Ne: "Ega"}}))
 	if err != nil {
 		t.Fatalf("Find returned error: %v", err)
@@ -52,8 +52,8 @@ func TestGetByIDAppliesLookupAndSelect(t *testing.T) {
 
 	q := NewQueryClient(server.URL, nil, 0)
 	resp, err := q.GetByID("abc", options.GetByID().
-		SetLookup([]interface{}{"categories"}).
-		SetSelect([]interface{}{"name"}))
+		SetLookup([]any{"categories"}).
+		SetSelect([]any{"name"}))
 	if err != nil {
 		t.Fatalf("GetByID returned error: %v", err)
 	}
@@ -77,7 +77,7 @@ func TestCreateSendsJSONBody(t *testing.T) {
 	server, requests := newCaptureServer(t, 200, `{"_id":"1","name":"Post"}`)
 
 	q := NewQueryClient(server.URL, nil, 0)
-	if _, err := q.Create(map[string]interface{}{"name": "Post"}); err != nil {
+	if _, err := q.Create(map[string]any{"name": "Post"}); err != nil {
 		t.Fatalf("Create returned error: %v", err)
 	}
 
@@ -89,7 +89,7 @@ func TestCreateSendsJSONBody(t *testing.T) {
 		t.Errorf("expected JSON content type, got %q", req.header.Get("Content-Type"))
 	}
 
-	var body map[string]interface{}
+	var body map[string]any
 	if err := json.Unmarshal(req.body, &body); err != nil {
 		t.Fatalf("invalid request body: %v", err)
 	}
@@ -112,14 +112,14 @@ func TestUpdateByIDSupportsInc(t *testing.T) {
 		t.Errorf("expected PATCH, got %s", req.method)
 	}
 
-	var decoded map[string]interface{}
+	var decoded map[string]any
 	if err := json.Unmarshal(req.body, &decoded); err != nil {
 		t.Fatalf("invalid request body: %v", err)
 	}
 	if decoded["name"] != "Updated" {
 		t.Errorf("expected name=Updated, got %#v", decoded["name"])
 	}
-	inc, ok := decoded["$inc"].(map[string]interface{})
+	inc, ok := decoded["$inc"].(map[string]any)
 	if !ok {
 		t.Fatalf("expected $inc object, got %#v", decoded["$inc"])
 	}
@@ -132,7 +132,7 @@ func TestCreateManySendsBulkHeader(t *testing.T) {
 	server, requests := newCaptureServer(t, 200, `[{"_id":"1"}]`)
 
 	q := NewQueryClient(server.URL, nil, 0)
-	if _, err := q.CreateMany([]map[string]interface{}{{"name": "a"}}, options.BulkCount); err != nil {
+	if _, err := q.CreateMany([]map[string]any{{"name": "a"}}, options.BulkCount); err != nil {
 		t.Fatalf("CreateMany returned error: %v", err)
 	}
 
@@ -146,7 +146,7 @@ func TestUpdateManySendsBulkHeader(t *testing.T) {
 	server, requests := newCaptureServer(t, 200, `[{"_id":"1"}]`)
 
 	q := NewQueryClient(server.URL, nil, 0)
-	if _, err := q.UpdateMany(map[string]interface{}{"name": "a"}, options.BulkTotal); err != nil {
+	if _, err := q.UpdateMany(map[string]any{"name": "a"}, options.BulkTotal); err != nil {
 		t.Fatalf("UpdateMany returned error: %v", err)
 	}
 
@@ -160,7 +160,7 @@ func TestCreateManyWithoutBulkOmitsHeader(t *testing.T) {
 	server, requests := newCaptureServer(t, 200, `[{"_id":"1"}]`)
 
 	q := NewQueryClient(server.URL, nil, 0)
-	if _, err := q.CreateMany([]map[string]interface{}{{"name": "a"}}, options.BulkNone); err != nil {
+	if _, err := q.CreateMany([]map[string]any{{"name": "a"}}, options.BulkNone); err != nil {
 		t.Fatalf("CreateMany returned error: %v", err)
 	}
 
@@ -247,7 +247,7 @@ func TestLinkAndUnlinkUseExtensionMethods(t *testing.T) {
 	server, requests := newCaptureServer(t, 200, `{"_id":"1"}`)
 
 	q := NewQueryClient(server.URL, nil, 0)
-	if _, err := q.Link("1", map[string]interface{}{"categories": "c1"}); err != nil {
+	if _, err := q.Link("1", map[string]any{"categories": "c1"}); err != nil {
 		t.Fatalf("Link returned error: %v", err)
 	}
 	link := takeRequest(t, requests)
@@ -255,7 +255,7 @@ func TestLinkAndUnlinkUseExtensionMethods(t *testing.T) {
 		t.Errorf("expected LINK, got %s", link.method)
 	}
 
-	if _, err := q.Unlink("1", map[string]interface{}{"categories": "c1"}); err != nil {
+	if _, err := q.Unlink("1", map[string]any{"categories": "c1"}); err != nil {
 		t.Fatalf("Unlink returned error: %v", err)
 	}
 	unlink := takeRequest(t, requests)
@@ -291,7 +291,7 @@ func TestCreateManyDecodesCountResponse(t *testing.T) {
 	})
 
 	q := NewQueryClient(server.URL, nil, 0)
-	resp, err := q.CreateMany([]map[string]interface{}{{"name": "a"}, {"name": "b"}}, options.BulkCount)
+	resp, err := q.CreateMany([]map[string]any{{"name": "a"}, {"name": "b"}}, options.BulkCount)
 	if err != nil {
 		t.Fatalf("CreateMany returned error: %v", err)
 	}
@@ -320,7 +320,7 @@ func TestUpdateManyDecodesArrayResponse(t *testing.T) {
 	server, _ := newCaptureServer(t, 200, `[{"_id":"1"},{"_id":"2"}]`)
 
 	q := NewQueryClient(server.URL, nil, 0)
-	resp, err := q.UpdateMany([]map[string]interface{}{{"_id": "1"}, {"_id": "2"}}, options.BulkNone)
+	resp, err := q.UpdateMany([]map[string]any{{"_id": "1"}, {"_id": "2"}}, options.BulkNone)
 	if err != nil {
 		t.Fatalf("UpdateMany returned error: %v", err)
 	}
@@ -336,7 +336,7 @@ func TestBulkRejectsUnexpectedShape(t *testing.T) {
 	server, _ := newCaptureServer(t, 200, `{"message":"unexpected"}`)
 
 	q := NewQueryClient(server.URL, nil, 0)
-	if _, err := q.CreateMany([]map[string]interface{}{{"name": "a"}}, options.BulkCount); err == nil {
+	if _, err := q.CreateMany([]map[string]any{{"name": "a"}}, options.BulkCount); err == nil {
 		t.Fatal("expected a serialization error for an object without a count field")
 	}
 }

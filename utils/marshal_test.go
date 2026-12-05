@@ -5,15 +5,15 @@ import "testing"
 func TestMarshalScalars(t *testing.T) {
 	cases := []struct {
 		name string
-		in   map[string]interface{}
+		in   map[string]any
 		want string
 	}{
-		{"string", map[string]interface{}{"name": "Ega"}, "name=Ega"},
-		{"integer", map[string]interface{}{"n": 10}, "n=10"},
-		{"float", map[string]interface{}{"score": 3.5}, "score=3.5"},
-		{"boolean", map[string]interface{}{"active": true}, "active=true"},
-		{"null", map[string]interface{}{"x": nil}, "x="},
-		{"escaped key", map[string]interface{}{"$limit": 10}, "%24limit=10"},
+		{"string", map[string]any{"name": "Ega"}, "name=Ega"},
+		{"integer", map[string]any{"n": 10}, "n=10"},
+		{"float", map[string]any{"score": 3.5}, "score=3.5"},
+		{"boolean", map[string]any{"active": true}, "active=true"},
+		{"null", map[string]any{"x": nil}, "x="},
+		{"escaped key", map[string]any{"$limit": 10}, "%24limit=10"},
 	}
 
 	for _, tc := range cases {
@@ -30,8 +30,8 @@ func TestMarshalScalars(t *testing.T) {
 }
 
 func TestMarshalNestedOperator(t *testing.T) {
-	got, err := Marshal(map[string]interface{}{
-		"number": map[string]interface{}{"$gte": 10},
+	got, err := Marshal(map[string]any{
+		"number": map[string]any{"$gte": 10},
 	})
 	if err != nil {
 		t.Fatalf("Marshal returned error: %v", err)
@@ -42,8 +42,8 @@ func TestMarshalNestedOperator(t *testing.T) {
 }
 
 func TestMarshalArray(t *testing.T) {
-	got, err := Marshal(map[string]interface{}{
-		"$select": []interface{}{"name", "notes"},
+	got, err := Marshal(map[string]any{
+		"$select": []any{"name", "notes"},
 	})
 	if err != nil {
 		t.Fatalf("Marshal returned error: %v", err)
@@ -55,10 +55,10 @@ func TestMarshalArray(t *testing.T) {
 }
 
 func TestMarshalArrayOfMaps(t *testing.T) {
-	got, err := Marshal(map[string]interface{}{
-		"$or": []interface{}{
-			map[string]interface{}{"name": "Ega"},
-			map[string]interface{}{"name": "John"},
+	got, err := Marshal(map[string]any{
+		"$or": []any{
+			map[string]any{"name": "Ega"},
+			map[string]any{"name": "John"},
 		},
 	})
 	if err != nil {
@@ -75,7 +75,7 @@ func TestMarshalFromStruct(t *testing.T) {
 		Ne string `json:"$ne"`
 	}
 
-	got, err := Marshal(map[string]interface{}{"name": filter{Ne: "Ega"}})
+	got, err := Marshal(map[string]any{"name": filter{Ne: "Ega"}})
 	if err != nil {
 		t.Fatalf("Marshal returned error: %v", err)
 	}
@@ -90,14 +90,14 @@ func TestMarshalEmpty(t *testing.T) {
 		t.Errorf("Marshal(nil) = (%q, %v), want (\"\", nil)", got, err)
 	}
 
-	got, err = Marshal(map[string]interface{}{})
+	got, err = Marshal(map[string]any{})
 	if err != nil || got != "" {
 		t.Errorf("Marshal(empty) = (%q, %v), want (\"\", nil)", got, err)
 	}
 }
 
 func TestMarshalUnsupportedTypeReturnsError(t *testing.T) {
-	_, err := Marshal(map[string]interface{}{"bad": func() {}})
+	_, err := Marshal(map[string]any{"bad": func() {}})
 	if err == nil {
 		t.Fatal("expected an error for an unsupported value type")
 	}

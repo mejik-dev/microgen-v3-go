@@ -9,7 +9,7 @@ import "sync"
 type BulkResponse struct {
 	Status     int
 	StatusText string
-	Data       []map[string]interface{}
+	Data       []map[string]any
 	Count      int64
 	Limit      int
 	Skip       int
@@ -20,7 +20,7 @@ type BulkResponse struct {
 type SingleResponse struct {
 	Status     int
 	StatusText string
-	Data       map[string]interface{}
+	Data       map[string]any
 }
 
 // CountResponse is the envelope returned by the count endpoint.
@@ -33,8 +33,8 @@ type CountResponse struct {
 // TokenResponse is returned by login/register and carries the bearer token
 // together with the authenticated user.
 type TokenResponse struct {
-	Token string                 `json:"token"`
-	User  map[string]interface{} `json:"user"`
+	Token string         `json:"token"`
+	User  map[string]any `json:"user"`
 }
 
 // RegolResponse is returned by loginWithRegolQR and carries the QR content.

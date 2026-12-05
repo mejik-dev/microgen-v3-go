@@ -24,7 +24,7 @@ import (
 //
 // An empty (or nil) map produces an empty string and a nil error. Unsupported
 // values produce an error rather than a panic.
-func Marshal(hash map[string]interface{}) (string, error) {
+func Marshal(hash map[string]any) (string, error) {
 	if len(hash) == 0 {
 		return "", nil
 	}
@@ -35,7 +35,7 @@ func Marshal(hash map[string]interface{}) (string, error) {
 // buildNestedQuery normalises value and flattens it into a query string.
 // prefix carries the already-encoded key path accumulated by the caller and is
 // assumed to be URL-escaped already; callers outside this file should pass "".
-func buildNestedQuery(value interface{}, prefix string) (string, error) {
+func buildNestedQuery(value any, prefix string) (string, error) {
 	generic, err := normalize(value)
 	if err != nil {
 		return "", err
@@ -55,7 +55,7 @@ func buildNestedQuery(value interface{}, prefix string) (string, error) {
 //
 // HTML escaping is disabled so characters such as '&' survive verbatim, and
 // numbers are decoded as json.Number so integer precision is preserved.
-func normalize(value interface{}) (interface{}, error) {
+func normalize(value any) (any, error) {
 	var buf bytes.Buffer
 
 	encoder := json.NewEncoder(&buf)
@@ -67,7 +67,7 @@ func normalize(value interface{}) (interface{}, error) {
 	decoder := json.NewDecoder(&buf)
 	decoder.UseNumber()
 
-	var generic interface{}
+	var generic any
 	if err := decoder.Decode(&generic); err != nil {
 		return nil, err
 	}
@@ -77,9 +77,9 @@ func normalize(value interface{}) (interface{}, error) {
 
 // buildPairs recursively walks a generic JSON value and returns the flattened
 // "key=value" fragments. prefix is the encoded key path accumulated so far.
-func buildPairs(value interface{}, prefix string) ([]string, error) {
+func buildPairs(value any, prefix string) ([]string, error) {
 	switch v := value.(type) {
-	case map[string]interface{}:
+	case map[string]any:
 		pairs := make([]string, 0, len(v))
 		for key, child := range v {
 			childPrefix := url.QueryEscape(key)
@@ -95,7 +95,7 @@ func buildPairs(value interface{}, prefix string) ([]string, error) {
 		}
 		return pairs, nil
 
-	case []interface{}:
+	case []any:
 		pairs := make([]string, 0, len(v))
 		for _, item := range v {
 			sub, err := buildPairs(item, prefix+"[]")

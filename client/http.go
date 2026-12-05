@@ -30,7 +30,7 @@ type HTTPResponse struct {
 	Body       []byte
 	// Data holds the JSON-decoded body when the response advertises a JSON
 	// content type and the body is non-empty; it is nil otherwise.
-	Data interface{}
+	Data any
 }
 
 // NewHTTPClient builds an HTTPClient for baseURL. The supplied headers are
@@ -50,7 +50,7 @@ func NewHTTPClient(baseURL string, headers map[string]string, timeout time.Durat
 
 // DoJSON marshals payload as JSON and sends it. A nil payload produces an empty
 // body and sets no Content-Type header.
-func (h *HTTPClient) DoJSON(method, path string, payload interface{}, headers map[string]string) (*HTTPResponse, *MicrogenError) {
+func (h *HTTPClient) DoJSON(method, path string, payload any, headers map[string]string) (*HTTPResponse, *MicrogenError) {
 	if payload == nil {
 		return h.do(method, path, nil, "", headers)
 	}
@@ -75,12 +75,12 @@ func (h *HTTPClient) Get(path string, headers map[string]string) (*HTTPResponse,
 }
 
 // Post performs a POST request with a JSON body.
-func (h *HTTPClient) Post(path string, payload interface{}, headers map[string]string) (*HTTPResponse, *MicrogenError) {
+func (h *HTTPClient) Post(path string, payload any, headers map[string]string) (*HTTPResponse, *MicrogenError) {
 	return h.DoJSON(http.MethodPost, path, payload, headers)
 }
 
 // Patch performs a PATCH request with a JSON body.
-func (h *HTTPClient) Patch(path string, payload interface{}, headers map[string]string) (*HTTPResponse, *MicrogenError) {
+func (h *HTTPClient) Patch(path string, payload any, headers map[string]string) (*HTTPResponse, *MicrogenError) {
 	return h.DoJSON(http.MethodPatch, path, payload, headers)
 }
 
@@ -90,7 +90,7 @@ func (h *HTTPClient) Delete(path string, headers map[string]string) (*HTTPRespon
 }
 
 // Send dispatches an arbitrary method with an optional JSON payload.
-func (h *HTTPClient) Send(method, path string, payload interface{}, headers map[string]string) (*HTTPResponse, *MicrogenError) {
+func (h *HTTPClient) Send(method, path string, payload any, headers map[string]string) (*HTTPResponse, *MicrogenError) {
 	return h.DoJSON(method, path, payload, headers)
 }
 
@@ -139,7 +139,7 @@ func (h *HTTPClient) do(method, path string, body io.Reader, contentType string,
 	}
 
 	if len(raw) > 0 && strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "json") {
-		var decoded interface{}
+		var decoded any
 		if err := json.Unmarshal(raw, &decoded); err != nil {
 			return nil, serializationError(err)
 		}
@@ -156,9 +156,9 @@ func buildAPIError(status int, statusText string, body []byte) *MicrogenError {
 	message := string(body) // fallback: raw body text
 
 	if len(body) > 0 {
-		var decoded interface{}
+		var decoded any
 		if err := json.Unmarshal(body, &decoded); err == nil {
-			if obj, ok := decoded.(map[string]interface{}); ok {
+			if obj, ok := decoded.(map[string]any); ok {
 				if rawMessage, present := obj["message"]; present {
 					if msg, ok := rawMessage.(string); ok {
 						message = msg

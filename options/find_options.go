@@ -4,11 +4,11 @@ package options
 type FindOptions struct {
 	Skip   *int
 	Limit  *int
-	Sort   interface{}
-	Select interface{}
-	Lookup interface{}
+	Sort   any
+	Select any
+	Lookup any
 	Where  WhereClause
-	Or     interface{}
+	Or     any
 }
 
 // Find creates an empty FindOptions builder.
@@ -29,19 +29,19 @@ func (f *FindOptions) SetLimit(i int) *FindOptions {
 }
 
 // SetSort sets the sort specification.
-func (f *FindOptions) SetSort(s interface{}) *FindOptions {
+func (f *FindOptions) SetSort(s any) *FindOptions {
 	f.Sort = s
 	return f
 }
 
 // SetSelect sets the fields to include in the result.
-func (f *FindOptions) SetSelect(s interface{}) *FindOptions {
+func (f *FindOptions) SetSelect(s any) *FindOptions {
 	f.Select = s
 	return f
 }
 
 // SetLookup sets the relations to expand.
-func (f *FindOptions) SetLookup(l interface{}) *FindOptions {
+func (f *FindOptions) SetLookup(l any) *FindOptions {
 	f.Lookup = l
 	return f
 }
@@ -53,7 +53,7 @@ func (f *FindOptions) SetWhere(w WhereClause) *FindOptions {
 }
 
 // SetOr sets the list of alternative where clauses combined with OR.
-func (f *FindOptions) SetOr(or interface{}) *FindOptions {
+func (f *FindOptions) SetOr(or any) *FindOptions {
 	f.Or = or
 	return f
 }
